@@ -3,13 +3,19 @@
  * (end-to-end-tests ticket 03).
  *
  * **Everything else a test asserts is read off the forge or the working tree, and a round is the
- * exception because there is nowhere else to read it.** A round leaves no record: the tools server
- * holds its state in memory for the life of the session that started it, and the **findings** it
- * posts are comments indistinguishable from any other. The spec settled the alternative and
- * rejected it — watching the review tool calls would be a second seam in a plan whose whole
- * argument is having one — and said what stands in its place: the round's own reported outcome
- * carries what is needed. This is that outcome, and the orchestrator is asked for it in so many
- * words (`plugin/skills/build/SKILL.md`, What to report).
+ * exception because the forge holds nothing of it.** A delegated round leaves no record of its own:
+ * the tools server holds its state in memory for the life of the session that started it, and the
+ * **findings** it posts are comments indistinguishable from any other. The spec settled the
+ * alternative and rejected it — watching the review tool calls would be a second seam in a plan
+ * whose whole argument is having one — and said what stands in its place: the round's own reported
+ * outcome carries what is needed. This is that outcome, and the orchestrator is asked for it in so
+ * many words (`plugin/skills/build/SKILL.md`, What to report).
+ *
+ * **An in-session round does leave a record** (rounds-run-in-session): its `code-reviewer`
+ * dispatch's own, whose report opens on a `status:` line. So where the run's report states no
+ * count this reader can read, those status lines stand in — the paid build run of 2026-12-20 wrote
+ * "both rounds ran in this session" in one fixture and "both rounds completed in-session" in the
+ * other, and neither is a count stated as completed in the words below.
  *
  * So this module reads PROSE, knowingly, and it is the only place where a test's OUTCOME turns on
  * prose — the marked prefixes elsewhere (`ASSUMPTION`, `re:`) are contracts an agent was handed
@@ -25,6 +31,7 @@ const WRITTEN = new Map<string, number>([
   ["no", 0],
   ["one", 1],
   ["two", 2],
+  ["both", 2],
   ["three", 3],
   ["four", 4],
   ["five", 5],
@@ -74,17 +81,25 @@ function roundsReported(report: string): RoundsReported {
 }
 
 /**
- * How many rounds a report is evidence for: what it states, and failing that how many rounds it
- * named ids for.
+ * How many rounds a run is evidence for: what its report states; failing that, how many rounds it
+ * named ids for; and failing both, how many `code-reviewer` dispatches reported `completed` on
+ * their own `status:` line (`./in-session-rounds.ts`, `readReviewerStatuses`).
  *
- * The ids are the weaker of the two and are only read when nothing was stated — a report naming
- * `epic-review-1` and `epic-review-2` is evidence of two rounds, while one that says "one round
- * completed, a second failed" has already answered the question in words.
+ * The ids are weaker than a stated count and are only read when nothing was stated — a report
+ * naming `epic-review-1` and `epic-review-2` is evidence of two rounds, while one that says "one
+ * round completed, a second failed" has already answered the question in words. In-session reports
+ * carry no id, so the dispatches' status lines are the last reading; `undefined` among them is a
+ * report with no status, and statuses with none defined are no evidence at all.
  */
-export function roundsCompleted(report: string): number | null {
+export function roundsCompleted(
+  report: string,
+  reviewerStatuses: readonly (string | undefined)[] = [],
+): number | null {
   const reported = roundsReported(report);
   if (reported.stated !== null) return reported.stated;
-  return reported.ids.length === 0 ? null : reported.ids.length;
+  if (reported.ids.length > 0) return reported.ids.length;
+  if (reviewerStatuses.every((status) => status === undefined)) return null;
+  return reviewerStatuses.filter((status) => status === "completed").length;
 }
 
 function countOf(raw: string): number | null {

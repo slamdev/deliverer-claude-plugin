@@ -823,8 +823,9 @@ function description(text: string): string {
  * A whole run of `/deliverer:build` (end-to-end-tests ticket 03).
  *
  * All of these read the forge — the **change request**, the commits on the **epic branch**, its
- * comments and its **checks** — except the one that counts **rounds**, which a round leaves no
- * record of anywhere else (`./report.ts` says why, and why that is the spec's own answer).
+ * comments and its **checks** — except the ones about **rounds**, which leave nothing on the forge:
+ * the count is read off the run's report, and off the session records where an in-session round
+ * leaves its dispatch's (`./report.ts` says why, and why that is the spec's own answer).
  * -------------------------------------------------------------------------------------------- */
 
 /**
@@ -1151,19 +1152,22 @@ export function assertImprovementsAnswered(outcome: BuildOutcome): void {
 /**
  * Two **rounds** completed, which is the bar stage 10 waits on.
  *
- * Read out of the run's own report, because a round leaves no other record: the tools server holds
- * its state in memory for the life of the session, and the findings it posts are comments like any
- * other. The spec rejected watching the review tool calls as a second seam and said the round's own
- * reported outcome carries what is needed; this is that outcome (`./report.ts`).
+ * Read out of the run's own report, because a delegated round leaves no other record: the tools
+ * server holds its state in memory for the life of the session, and the findings it posts are
+ * comments like any other. The spec rejected watching the review tool calls as a second seam and
+ * said the round's own reported outcome carries what is needed; this is that outcome. Where the
+ * report states no count, the `status:` line of each `code-reviewer` dispatch's report stands in —
+ * the record an in-session round does leave (`./report.ts`).
  */
 export function assertRoundsCompleted(outcome: BuildOutcome, floor: number): void {
   const completed = outcome.roundsCompleted;
   if (completed === null) {
     assert.fail(
-      `the run's report does not say how many rounds completed, and nothing else records one. ` +
-        `Stage 10 waits on ${floor}, and the report is asked for the count in so many words — so ` +
-        `this is either a report that stopped saying it or a reader that stopped recognising how ` +
-        `it says it. The report:\n  ${quoted(outcome.run.report.split("\n"))}`,
+      `the run's report does not say how many rounds completed, and no code-reviewer dispatch ` +
+        `in the session records carries a status line to count instead. Stage 10 waits on ` +
+        `${floor}, and the report is asked for the count in so many words — so this is either a ` +
+        `report that stopped saying it or a reader that stopped recognising how it says it. The ` +
+        `report:\n  ${quoted(outcome.run.report.split("\n"))}`,
     );
   }
   if (completed < floor) {
@@ -1262,13 +1266,15 @@ export function assertRoundsRanInSession(outcome: BuildOutcome, floor: number): 
   const finished = reviews.filter((review) => review.finished === true);
   if (finished.length < floor) {
     const seen = reviews.length === 0
-      ? "no review fork at all — no forked-skill marker naming the code-review skill"
+      ? "no review fork at all — no record beneath a code-reviewer dispatch, and no " +
+        "forked-skill marker naming the code-review skill"
       : reviews.map(describeInSessionReview).join("\n  ");
     assert.fail(
       `${finished.length} in-session reviews finished where ${floor} rounds are owed, under ` +
-        `${outcome.records.root}. A fork is recognised by its forked-skill marker naming ` +
-        `code-review and by the finished flag in the meta file beside it — so either a round ` +
-        `never invoked the review, or those files have moved. What was there:\n  ${seen}\n  ` +
+        `${outcome.records.root}. A fork is recognised by a meta file naming a code-reviewer ` +
+        `dispatch as its parent, or by a forked-skill marker naming code-review, and its finish ` +
+        `by the meta file's flag or else its record's last turn ending — so either a round never ` +
+        `invoked the review, or those files have moved. What was there:\n  ${seen}\n  ` +
         `${claimed}`,
     );
   }

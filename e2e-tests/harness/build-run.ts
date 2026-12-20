@@ -37,6 +37,7 @@ import { loadFixture, type Fixture } from "./fixture.ts";
 import {
   describeInSessionReview,
   readInSessionReviews,
+  readReviewerStatuses,
   type InSessionReview,
 } from "./in-session-rounds.ts";
 import { installPluginUnderTest, REVIEW_OPTIONS } from "./install.ts";
@@ -108,7 +109,10 @@ export interface BuildOutcome {
   readonly changeRequests: readonly ChangeRequestSummary[];
   /** the one it opened, read whole — null when it opened none, or more than one */
   readonly changeRequest: ChangeRequest | null;
-  /** how many **rounds** the run's own report is evidence for (`./report.ts`) */
+  /**
+   * how many **rounds** the run's own report is evidence for, or its `code-reviewer` dispatches'
+   * status lines where the report states no count (`./report.ts`)
+   */
   readonly roundsCompleted: number | null;
   /** every delegated round this run polled, and what those polls answered (`./polls.ts`) */
   readonly rounds: readonly PolledRound[];
@@ -253,6 +257,7 @@ export function buildRun(fixtureName: string): BuildRunBuilder {
       const records = await readSessionRecords(runDirectory);
       const rounds = await readPolledRounds(records);
       const inSessionReviews = await readInSessionReviews(records);
+      const reviewerStatuses = await readReviewerStatuses(records);
       t.diagnostic(
         `the delegated rounds, as their polls answered them: ` +
           `${rounds.map(describePolledRound).join("; ") || "none were polled in this run"}`,
@@ -272,7 +277,7 @@ export function buildRun(fixtureName: string): BuildRunBuilder {
         epic,
         changeRequests,
         changeRequest,
-        roundsCompleted: roundsCompleted(run.report),
+        roundsCompleted: roundsCompleted(run.report, reviewerStatuses),
         rounds,
         inSessionReviews,
         scriptedBackend,
