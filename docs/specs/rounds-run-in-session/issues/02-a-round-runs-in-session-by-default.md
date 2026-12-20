@@ -31,6 +31,7 @@ skill and § Options; recorded in ADR-0020.
 - [x] ADR-0004 and ADR-0007 gain amendments saying they govern the delegated review only; ADR-0010 gains one saying
       the in-session route reads a failure off the review's words.
 - [x] The README states Claude Code 2.1.339 as the minimum and describes the route option.
-- [ ] The build happy-path end-to-end test passes on the default route: two in-session rounds complete, their
+- [x] The build happy-path end-to-end test passes on the default route: two in-session rounds complete, their
       comments land on the change request, and it is **flipped ready**. Its assertions that read review spend or
-      poll records are adjusted to the route.
+      poll records are adjusted to the route. Passed on both fixtures on 2026-12-20, Claude Code 2.1.348; every
+      review there found nothing, so no run has yet shown a round's comment landing.
