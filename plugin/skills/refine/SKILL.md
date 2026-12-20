@@ -82,8 +82,8 @@ only — the brief, and the glossary entries and ADRs stage 1 lands, are yours t
    2. **Hold it or ask it.** A decision that turns on a sweep in flight — one you cannot ask well without what that
       sweep is out to find, its premise included — is held until the sweep lands. Every other question goes into the
       round now: a sweep holds only the questions it touches.
-   3. **Ask the round**: every question on the frontier that no sweep holds, sent to the human in one message, for one
-      wait. Where the holds emptied the round, end your turn and wait for the sweep instead.
+   3. **Ask the round.** Send every question on the frontier that no sweep holds to the human in one message, for one
+      wait. Where the holds emptied the question round, end your turn and wait for the sweep instead.
 
    **A sweep that lands releases what it held** into the next round, each premise corrected where its facts changed it.
    A decision already settled on a premise those facts undercut goes back to the human as a **fork**, saying what
@@ -106,9 +106,9 @@ only — the brief, and the glossary entries and ADRs stage 1 lands, are yours t
    2. close every fork it raises with the human in one question round — one message, one wait, as stage 1's **Ask the
       round** has it — saying what the writer found. The forks one report raises are a single set, held the moment it
       lands;
-   3. put the stage back once, carrying every answer as the human gave it — the option picked and any free text, quoted
-      — to the writer continued, or cold where it is no longer addressable. The put-back is what writes the answer into
-      the published spec, the only record stage 4 reads;
+   3. put the stage back once, carrying every answer quoted in full as the human gave it, to the writer continued, or
+      cold where it is no longer addressable. The put-back is what writes the answer into the published spec, the only
+      record stage 4 reads;
    4. take the corrected report as the next one, through the same loop: folding the answers in can raise forks the
       writer could not see before.
 

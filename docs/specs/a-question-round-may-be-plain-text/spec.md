@@ -178,7 +178,7 @@ Build runs are untouched.
 
 - The run driver applies the rule at every turn end the host reports, but only for a refine run. The refine run hands
   the driver a text-round answerer and the build run hands it none, so build runs are driven exactly as today.
-- In-flight dispatches are read from the host's background-task events in the stream, not from the transcript.
+- In-flight dispatches are read from the host's background-task events in the stream, not from the **session record**.
 - The responder gets a text path beside its tool path. It reads the orchestrator's own prose since the human last spoke
   (the main thread only, never a dispatch's), together with the fixture's brief. It follows the rules it follows
   today: answer from the brief, confirm a shared understanding whenever asked, take the recommended answer where the
