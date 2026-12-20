@@ -2,10 +2,13 @@
  * The human's seat at a **put-back**, filled from the fixture's **brief**.
  *
  * A **spec-writer**'s **report** raises **fork**s. In a real **run** the **orchestrator** reads
- * them, puts them to the human with `AskUserQuestion`, and continues the dispatch carrying every
- * answer — one round, one put-back, per `plugin/skills/refine/SKILL.md` stage 3. The **bench**
- * drives stage 3 with nobody around, so this module is that whole leg: it reads the report, finds
- * the forks in it, and answers each one as the human who wrote the fixture's brief would.
+ * them, puts them to the human in one **question round**, and continues the dispatch carrying every
+ * answer — one round, one put-back, per `plugin/skills/refine/SKILL.md` stage 3. The skill does not
+ * say how that round is asked, so a run asks it through `AskUserQuestion` or as prose, and the
+ * **responder** answers either (a-question-round-may-be-plain-text). None of that changes this
+ * module: the **bench** drives stage 3 with nobody around, so this module is that whole leg. It
+ * reads the report, finds the forks in it, and answers each one as the human who wrote the
+ * fixture's brief would.
  *
  * **It collapses two agents the real run keeps apart**, and that is worth saying plainly. A run's
  * orchestrator turns the report into questions on `opus` and the **responder** picks answers out of

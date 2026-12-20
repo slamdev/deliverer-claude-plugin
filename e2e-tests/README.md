@@ -33,8 +33,9 @@ Four kinds of **spend** sit outside it, and each is outside for its own reason:
   **in-session review**, the route a run takes by default and the one the build happy path now drives, is a fork
   beneath its `code-reviewer` **dispatch**, so its cost is inside the total and the ceiling sees it. Every measured run
   below predates that and took the delegated route.
-- **The responder.** It answers in the human's seat, beside the run rather than inside it. The harness counts it
-  separately and holds the pair to one ceiling (`harness/ceilings.ts`) — this one is by design, not a gap.
+- **The responder.** It answers in the human's seat, beside the run rather than inside it, whether a question came
+  through `AskUserQuestion` or as prose. The harness counts both separately from the run and holds the pair to one
+  ceiling (`harness/ceilings.ts`) — this one is by design, not a gap.
 - **The verifier.** It judges what the run delivered once the run is over, carries its own ceiling and reports its own
   cost. Out of scope for anything called "what the run cost".
 - **The observation.** Both paid tests are observed, because the plugin observes **run**s by default and the harness
@@ -206,7 +207,11 @@ sidecar, so those are still read by their first user message:
   opens `Review target: https://…/pull/N` and whose sidecar says `general-purpose` (it is spawned by `/code-review`,
   not by the plugin). The round's prose is in the wrapper as a `local_command` system line.
 - **the responder** — under the `…-session/` slug, prompt opening `You are standing in for the human who wrote the
-  brief below`. One record per round of questions.
+  brief below`. It answers a **question round** in whichever form the run asked it. A round put through
+  `AskUserQuestion` reaches it through the permission callback, and its prompt carries a `<questions>` block. A
+  round written as prose, with the turn ended on it, reaches it from the run driver, which types the one reply back
+  in as the human's next turn. That prompt carries an `<interviewer>` block instead. One record per round either way,
+  plus one for each turn end the driver handed over that asked nothing, where the reply is typed by nobody.
 - **the verifier** — prompt opening `A delivery run has just implemented…` or `A refinement run has just turned one
   idea into an epic…`.
 - **the observation** — the **observer**'s own model calls, one record each and all of them under the data
