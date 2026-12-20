@@ -1,0 +1,74 @@
+# 02 — Refine asks the model's way, and the harness answers prose
+
+Status: ready-for-agent
+
+**Blocked by:** 01.
+
+- **The paid run is 01's live check as well as this ticket's.** The end-to-end tests install the plugin from the
+  working tree, so with 01 in place the paid run's own **observer** is watching a refinement that may ask in prose.
+  Its record is then replayed with 01's reading.
+- **The skill change must never sit in the tree without the reading that sees it.** The two tickets land in one change
+  request.
+
+**What to build:** `/deliverer:refine` stops prescribing how a question reaches the human, and the end-to-end harness
+can answer a question round that arrives as prose.
+
+In the refine skill:
+
+- The `## Asking` section goes whole.
+- Stage 1's carve-out from the grilling skill narrows to **Sweeps**.
+- Stage 1's "ask the round" step and stage 3's fork round lose their pointer to **Asking**.
+- One sentence survives, worded without the tool: a question round is the whole frontier, sent in one message, for one
+  wait. Stage 3's fork round is held to it as well.
+
+The repository's `.claude/CLAUDE.md` loses its "Written, then picked" bullet.
+
+In the harness, the refine run applies the rule from `../spec.md` at every turn end: no dispatch in flight, no
+`AskUserQuestion` unanswered, nothing naming `/deliverer:build`. A turn that meets it goes to the **responder**'s new
+text path, which returns either one free-text reply typed in as the human's next turn, or "nothing was asked". On
+"nothing was asked" the silence backstop ends the run. Build runs are driven exactly as today. This is settled under
+**The refine skill**, **The contributor guide**, **The rule both readers apply** and **The harness** in `../spec.md`,
+and covers stories 1–7, 20–26, 28 and 30.
+
+**What the harness already has.**
+
+- The input stream is held open across turn ends.
+- The silence backstop and the wall-clock **ceiling** both exist.
+- A spend watch pairs the run with what the responder spends beside it.
+- The host's stream reports background work through `task_started`, `task_notification` and `background_tasks_changed`
+  events. The last is a level signal, and the SDK's own guidance is to replace the running set with each payload
+  rather than pair the start and end events.
+- The responder already answers from the fixture's **brief**, with no tools, under rules that confirm a shared
+  understanding and take the recommended answer where the brief is silent. The text path keeps those rules and that
+  isolation.
+
+- [ ] The refine skill's `## Asking` section is gone. Nothing under `plugin/` points at it, and the skill no longer
+      names `AskUserQuestion`. The observer still does, because tool rounds still exist. Historical specs are
+      untouched.
+- [ ] Stage 1's carve-out names only **Sweeps**.
+- [ ] The one-wait sentence stands in stage 1's "ask the round" step, and stage 3's fork round is held to it.
+- [ ] The skill was edited with `mattpocock-skills:writing-for-agents` and reviewed with `plugin-dev:skill-reviewer`,
+      and every finding is either addressed or answered in this ticket's comments.
+- [ ] The repository's `.claude/CLAUDE.md` no longer carries the "Written, then picked" bullet, and its other bullets
+      under that heading stand.
+- [ ] The run driver takes an optional text-round answerer. The refine run passes one and the build run passes none.
+- [ ] At each turn end of a refine run, the driver applies the rule, reading dispatches in flight from the stream's
+      background-task events.
+- [ ] A turn that meets the rule goes to the responder's text path, carrying the orchestrator's own main-thread prose
+      since the human last spoke and none of a dispatch's.
+- [ ] The text path returns either one reply or "nothing was asked". A reply is typed into the held input as the
+      human's next turn. "Nothing was asked" sends nothing, and the silence backstop ends the run.
+- [ ] The text path's spend is bounded by the same per-round ceiling as the tool path, and counts toward the same
+      spend watch.
+- [ ] The refine run's diagnostics give the rounds answered through the tool and the rounds answered in text.
+- [ ] The end-to-end README describes the responder answering both forms. The header comments of the run driver, the
+      responder and the put-back bench describe what is now true.
+- [ ] `(cd plugin/mcp && npm run typecheck && npm run lint)` and `(cd e2e-tests && npm run typecheck && npm run lint)`
+      pass.
+- [ ] **The refine happy-path end-to-end test, run by hand and paid**, passes once.
+  - If it asked only through the tool, it is run a second time.
+  - If neither run asked in text, the text path is recorded here as unproven. There is no third run.
+  - This ticket's comments record each run's cost and how many rounds it answered by each path.
+- [ ] **Where a paid run asked in text:**
+  - its record replays into a debrief that counts those rounds as asked in text;
+  - 01's waiting walk, run on a prefix of that record ending on a prose question round, holds.
