@@ -34,8 +34,10 @@
 import {
   addTokens,
   arrayField,
+  asArray,
   asObject,
   attributionOf,
+  bareAgentName,
   numberField,
   objectField,
   requestUsage,
@@ -1079,13 +1081,20 @@ function buildDispatch(input: DispatchInput): TraceDispatch {
   // names the `Agent` call, and that is its first return rather than a continue's.
   const returned = [...(agentId === undefined ? [] : (input.notifiedByAgent.get(agentId) ?? []))];
   const continuesReturned = returned.filter((id) => id !== input.toolUseId).length;
+  const agentType =
+    sidecar?.agentType ??
+    stringField(input.toolInput, "subagent_type") ??
+    stringField(outcome, "agentType") ??
+    "unknown-agent";
+  const reported =
+    input.result === undefined || background ? lastSaid : input.result.block["content"];
+  // An in-session review's report carries the review's own text as its body, so only its header
+  // is kept, for the trace's excerpt and a note's reading alike (ADR-0018).
+  const header =
+    bareAgentName(agentType) === "code-reviewer" ? inSessionReviewHeader(reported) : undefined;
   return {
     ordinal: input.ordinal,
-    agentType:
-      sidecar?.agentType ??
-      stringField(input.toolInput, "subagent_type") ??
-      stringField(outcome, "agentType") ??
-      "unknown-agent",
+    agentType,
     description:
       sidecar?.description ??
       stringField(input.toolInput, "description") ??
@@ -1135,9 +1144,11 @@ function buildDispatch(input: DispatchInput): TraceDispatch {
     // A BACKGROUND dispatch's tool result is the host's own launch notice and not a report at all,
     // so its report is read off its record like a dispatch that never returned one.
     report:
-      input.result === undefined || background
-        ? lastProseIn(lines)
-        : excerpt(input.result.block["content"], input.cap, input.elision),
+      header !== undefined
+        ? excerpt(header, input.cap, input.elision)
+        : input.result === undefined || background
+          ? lastProseIn(lines)
+          : excerpt(input.result.block["content"], input.cap, input.elision),
     // Uncapped, and NOT counted as an elision: nothing was taken off it, and a figure about this
     // field would be a figure about a note's reading rather than about the trace. A dispatch with no
     // result of its own hands over the last thing it said, kept whole as the loop above went past it
@@ -1145,12 +1156,61 @@ function buildDispatch(input: DispatchInput): TraceDispatch {
     // note a report with an elision marker inside it while telling the note it was whole
     // (run-observation ticket 06).
     reportInFull:
-      input.result === undefined || background ? lastSaid : collapse(input.result.block["content"]),
+      header ??
+      (input.result === undefined || background ? lastSaid : collapse(input.result.block["content"])),
     lines,
     continues,
     continuesReturned,
     lastEntryAt,
   };
+}
+
+/**
+ * The four header lines of a `code-reviewer` report, as `plugin/agents/code-reviewer.md` lists
+ * them, each with the only shape of value it may carry — so a match can hold an id or a word and
+ * never a sentence of the body after it, whether the report arrives with its newlines or collapsed
+ * to one line as a dispatch's last words are. The markdown a model may wrap a key in is tolerated.
+ */
+const REVIEW_HEADER: readonly (readonly [string, RegExp])[] = [
+  ["route", /(?:^|\s)[`*_]*route[`*_]*:[\s`*_]*([\w-]+)/i],
+  ["review_id", /(?:^|\s)[`*_]*review_id[`*_]*:[\s`*_]*([\w.:-]+)/i],
+  [
+    "status",
+    /(?:^|\s)[`*_]*status[`*_]*:[\s`*_]*(completed|failed|cancelled|unknown id|not started)\b/i,
+  ],
+  ["refused ids", /(?:^|\s)[`*_]*refused ids[`*_]*:[\s`*_]*([\w.:-]+(?:,\s*[\w.:-]+)*)/i],
+];
+
+/**
+ * The header of an **in-session review**'s report and nothing else, or `undefined` where the report
+ * is not one (rounds-run-in-session review; the spec's § The observer and ADR-0018).
+ *
+ * **The body is the review itself.** A `completed` in-session round's report carries the review's
+ * text verbatim, which is prose about somebody else's change request and every finding in it, so
+ * neither the trace's excerpt of the report nor a **dispatch note**'s reading of it may hold it. The
+ * header — route, review id, status, refused ids — is the plugin's own account of how the round ran,
+ * and `./run-facts.ts` reads a round's route and status off it. A line in place of the body says it
+ * was withheld, so a note does not read a report it never saw as one that left its findings out.
+ *
+ * **A delegated round's report is left whole**, as it always was, and a run of delegated rounds
+ * replays byte for byte as it did.
+ */
+function inSessionReviewHeader(reported: unknown): string | undefined {
+  const text =
+    typeof reported === "string"
+      ? reported
+      : (asArray(reported) ?? [])
+          .map((block) => stringField(asObject(block), "text") ?? "")
+          .join("\n");
+  const header = REVIEW_HEADER.flatMap(([key, pattern]) => {
+    const value = pattern.exec(text)?.[1];
+    return value === undefined ? [] : [`${key}: ${value}`];
+  });
+  if (header[0]?.toLowerCase() !== "route: in-session") return undefined;
+  return (
+    `${header.join("\n")}\n` +
+    `(the report's body — the review's own text — is withheld from the observation: ADR-0018)`
+  );
 }
 
 /**

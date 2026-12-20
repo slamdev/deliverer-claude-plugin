@@ -443,6 +443,8 @@ function notePrompt(input: {
   const { dispatch, slice } = input;
   // The report whole, up to its own share of the budget — never the trace's 131-character cut of
   // it, which is what a note was weighing before this ticket's paid verification found it out.
+  // An in-session review's report arrives as its header alone: `./trace.ts` withholds the body,
+  // which is the review's own text (rounds-run-in-session review; ADR-0018).
   const reportElision: Elision = { chars: 0 };
   const report = recap(dispatch.reportInFull, NOTE_REPORT_CHARS, reportElision);
   // Two of the prompt's own lines, assembled here rather than inline: a line of a prompt cannot be

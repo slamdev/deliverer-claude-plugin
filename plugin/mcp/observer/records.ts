@@ -139,6 +139,11 @@ export async function readRecordFile(path: string): Promise<RecordFile> {
 /** The plugin's own name, as `plugin/.claude-plugin/plugin.json` declares it. */
 export const PLUGIN_NAME = "deliverer";
 
+/** An agent type with this plugin's `deliverer:` prefix taken off, and any other left as it is. */
+export function bareAgentName(agentType: string): string {
+  return agentType.startsWith(`${PLUGIN_NAME}:`) ? agentType.slice(PLUGIN_NAME.length + 1) : agentType;
+}
+
 /** The two skills a **run** can be. Recorded verbatim; a third would be reported, not refused. */
 export const RUN_SKILLS = ["deliverer:refine", "deliverer:build"] as const;
 

@@ -37,6 +37,7 @@ import {
   addTokens,
   asObject,
   attributionOf,
+  bareAgentName,
   numberField,
   objectField,
   PLUGIN_NAME,
@@ -1070,8 +1071,7 @@ function crossCheckDispatchRecords(
 function sidecarClause(record: DispatchRecord): string {
   const named = record.sidecar?.agentType;
   if (named === undefined) return "no sidecar beside it names an agent";
-  const bare = named.startsWith(`${PLUGIN_NAME}:`) ? named.slice(PLUGIN_NAME.length + 1) : named;
-  return OWN_AGENTS.has(bare)
+  return OWN_AGENTS.has(bareAgentName(named))
     ? `its sidecar names \`${named}\`, one of this plugin's own agents`
     : "its sidecar names an agent that is not one of this plugin's own";
 }
@@ -1240,10 +1240,7 @@ function withInSessionRounds(
 ): readonly RunRound[] {
   const inSession: InSessionRound[] = [];
   for (const dispatch of dispatches) {
-    const bare = dispatch.agentType.startsWith(`${PLUGIN_NAME}:`)
-      ? dispatch.agentType.slice(PLUGIN_NAME.length + 1)
-      : dispatch.agentType;
-    if (bare !== "code-reviewer") continue;
+    if (bareAgentName(dispatch.agentType) !== "code-reviewer") continue;
     const own = forks.filter(
       (it) => it.parentOrdinal === dispatch.ordinal && it.skillName === REVIEW_SKILL,
     );
