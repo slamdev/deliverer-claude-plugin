@@ -169,13 +169,22 @@ resolving are two moves, and a comment still owing work gets the first alone. _A
 "reply", bare "resolution"
 
 **Round**:
-One delegated code review of a change request. What it hands back is its **review findings**: posted as comments on the
-change request where the reviewer can post them, and carried by its prose where it cannot. Two completed rounds is the
-bar a change request is flipped ready against, and a round that produced no review is not one of the two. _Avoid_:
-review, pass, iteration
+One code review of a change request, performed as an **in-session review** or a **delegated review**. What it hands
+back is its **review findings**: posted as comments on the change request where the reviewer can post them, and carried
+by its prose where it cannot. Two completed rounds is the bar a change request is flipped ready against, and a round
+that produced no review is not one of the two. _Avoid_: review, pass, iteration
+
+**In-session review**:
+A **round** performed by the platform's own code review inside the run that needs it, as the identity that run already
+holds. The default way a round is performed. _Avoid_: built-in review, skill review, native review
+
+**Delegated review**:
+A **round** performed by a separate agent out of process, as the identity the **environment file** names, and observed
+only by **poll**ing it. Performed only where the owner chose it over an **in-session review**. _Avoid_: MCP review,
+SDK review, server review
 
 **Poll**:
-One call asking after a **round**, and what it reports back. It is the only way a round's progress or its result is ever
+One call asking after a **delegated review**, and what it reports back. It is the only way a round's progress or its result is ever
 seen, because nothing about a round arrives unsolicited. It may hold a bounded while for the round to move before it
 answers, and what it carries is what is known when it answers and no more, so a figure it says nothing about is one
 nobody has measured yet. _Avoid_: status call, ping, check, progress update
