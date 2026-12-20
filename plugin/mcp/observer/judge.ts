@@ -110,11 +110,10 @@ import {
  *
  * **It was `opus[1m]` until that option's default moved to `opus`** (rounds-run-in-session ticket
  * 04): an in-session round is dispatched on the option's value, and a dispatch refuses the `[1m]`
- * suffix. This call holds a whole run, and `./trace.ts`'s budget was sized as a quarter of the
- * long-context window, so a large run's trace and notes can now outgrow the bare alias's window.
- * That is a refusal this file already reports — the debrief says the model had no room and carries
- * no defects — and an owner who wants the long window back sets the option to `opus[1m]` on the
- * delegated route, where the review accepts it too.
+ * suffix. This call is not a dispatch and takes the suffix, and it needs it: it holds a whole run,
+ * and a delivery's trace is at `./trace.ts`'s floor — past a bare alias's window — before a single
+ * note is beside it. So `synthesisModel` below asks for the long-context form of this alias, and of
+ * `sonnet`, the one other alias that has one; the review keeps the bare one it can be dispatched on.
  *
  * **It is `code_review_model`'s manifest default, written out here, and the two move together.**
  * `./model-env.ts` reads the owner's own value and falls back to this one, and that variable is
@@ -128,6 +127,37 @@ import {
  * theirs (D8), so debriefs stay comparable across a team.
  */
 export const SYNTHESIS_MODEL = "opus";
+
+/** The two aliases measured to accept the `[1m]` suffix; `haiku` refuses it outright. */
+const LONG_CONTEXT_ALIASES = new Set(["opus", "sonnet"]);
+
+/**
+ * The model the synthesis asks for: the owner's `code_review_model`, read as `readModelChoice`
+ * reads it, in its long-context form where it is one of the two aliases that have one
+ * (rounds-run-in-session review).
+ *
+ * **Why the option no longer reaches this call verbatim.** The option's default moved to the bare
+ * `opus` because an in-session round is dispatched on it and a dispatch refuses `[1m]` — a
+ * constraint of the dispatch, not of this call. Taken verbatim, every default install would have
+ * judged its deliveries on a window `./trace.ts` measures a delivery's trace alone as past, and the
+ * one recourse `noRoom` names would have been to set the option to `opus[1m]`, which fails every
+ * in-session round. Widening the alias here keeps what the owner chose — which model family — and
+ * asks for the window a whole run needs, which is what this call asked for before the move.
+ *
+ * Anything else is asked for verbatim, and is given `./trace.ts`'s smaller budget unless it carries
+ * the suffix itself: `haiku`, which refuses it; a pinned id, whose suffix form nothing here has
+ * measured; a value already carrying `[1m]`; and no model at all. An owner whose provider refuses
+ * the suffix names a pinned id, which reaches this call exactly as written.
+ *
+ * Exported because the trace is sized to it: `./distil.ts` reads the same answer, so the trace a
+ * replay writes is the one this call would hold.
+ */
+export function synthesisModel(from: NodeJS.ProcessEnv = process.env): ModelChoice {
+  const choice = readModelChoice(SYNTHESIS_MODEL, from);
+  return choice.kind === "named" && LONG_CONTEXT_ALIASES.has(choice.model.toLowerCase())
+    ? { kind: "named", model: `${choice.model}[1m]` }
+    : choice;
+}
 
 /**
  * Reasoning depth, as the SDK's own option rather than as prompt text.
@@ -1245,7 +1275,7 @@ export function synthesisJudge(
   readAgain?: boolean;
 }) => Promise<Judging> {
   const environment = readModelEnvironment();
-  const model = readModelChoice(SYNTHESIS_MODEL);
+  const model = synthesisModel();
   // **Built here because here is where "the life of the observation" is** (ticket 04; D11). This
   // factory is what both callers build once — the live observer when it starts watching, a replay
   // when it is asked to judge — so a fact kept in it survives every rewrite of a live debrief and

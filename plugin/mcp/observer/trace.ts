@@ -70,12 +70,48 @@ import { pricingOf, type Pricing } from "./rates.ts";
  * holds it in (D9). A quarter, because the synthesis reads the trace, the skill's own installed
  * text and every **dispatch note** together.
  *
+ * **It is the budget for a synthesis on a `[1m]` model, and only for one** (rounds-run-in-session
+ * review). The synthesis's model is the owner's `code_review_model`, and `./judge.ts`'s
+ * `synthesisModel` says which form of it is asked for; a model asked for without that suffix has a
+ * window a fifth the size, and this budget alone is past it. `traceBudgetFor` below picks.
+ *
  * The floor matters more than the ceiling, and it is where this stops being a bound. A run with
  * enough entries to reach it gets a trace that grows with its entry count — at 40 characters an
  * entry, a run four times the largest measured here would come to about 1.7 MB. That is the honest
  * failure: the alternative is dropping entries, which is the one thing D6 forbids.
  */
 export const TRACE_BUDGET_CHARS = 600_000;
+
+/**
+ * The budget for a synthesis on a model asked for WITHOUT the `[1m]` suffix — a bare alias's
+ * window, or a model nothing here can size (rounds-run-in-session review).
+ *
+ * **Not a quarter of that window, because what sits beside the trace does not shrink with it.**
+ * The notes are capped at `./notes.ts`'s `NOTE_OUTPUT_CHARS` each, the skill and agent files the
+ * synthesis opens are the plugin's own size, and the answer and its reasoning are the model's; none
+ * of those is smaller for a smaller window. 240,000 characters is roughly 100,000 tokens at the 2.4
+ * bytes to the token this content was measured at — half a 200,000-token window, which leaves the
+ * other half for those, the same figure and the same arithmetic as a note's own slice.
+ *
+ * **What it cannot do is make a large delivery fit**, and the floor above is why. Measured on nine
+ * runs on the machine this was written on: every refinement (about 2,000 entries) lands at or near
+ * this budget, and every `deliverer:build` (3,500 to 9,700 entries) is at the floor already at the
+ * long-context budget — 0.57 to 1.2 MB — so a smaller budget changes nothing about it. A delivery
+ * judged on a bare window is refused for want of room, which `./judge.ts` reports, and that is why
+ * the synthesis asks for the long-context form of the two aliases that have one.
+ */
+export const BARE_WINDOW_TRACE_BUDGET_CHARS = 240_000;
+
+/**
+ * Which budget a trace is distilled at, from the model the synthesis that reads it asks for —
+ * `undefined` where it names none and the provider's own default serves it, whose window nothing
+ * here knows, so it is given the smaller one.
+ */
+export function traceBudgetFor(synthesisModel: string | undefined): number {
+  return synthesisModel !== undefined && /\[1m\]$/i.test(synthesisModel.trim())
+    ? TRACE_BUDGET_CHARS
+    : BARE_WINDOW_TRACE_BUDGET_CHARS;
+}
 
 /**
  * What a traced line costs before its excerpt: the timestamp, the kind, the label, the turn and —
@@ -89,9 +125,9 @@ export const LINE_OVERHEAD_CHARS = 80;
 export const EXCERPT_CAP_MAX = 800;
 export const EXCERPT_CAP_MIN = 40;
 
-export function excerptCapFor(entryCount: number): number {
+export function excerptCapFor(entryCount: number, budgetChars: number): number {
   if (entryCount <= 0) return EXCERPT_CAP_MAX;
-  const share = Math.floor(TRACE_BUDGET_CHARS / entryCount) - LINE_OVERHEAD_CHARS;
+  const share = Math.floor(budgetChars / entryCount) - LINE_OVERHEAD_CHARS;
   return Math.min(EXCERPT_CAP_MAX, Math.max(EXCERPT_CAP_MIN, share));
 }
 
@@ -395,6 +431,8 @@ export interface DistilInput {
   readonly dispatchRecords: readonly DispatchRecord[];
   /** losses the reader already knows about, carried into the trace's own header */
   readonly losses: readonly string[];
+  /** the whole trace's budget in characters, which `traceBudgetFor` sizes to its synthesis */
+  readonly budgetChars: number;
 }
 
 /**
@@ -432,7 +470,7 @@ export function buildTrace(input: DistilInput): Trace {
   const forkEntryCount = input.dispatchRecords
     .filter((record) => record.forkedSkill !== undefined)
     .reduce((total, record) => total + record.file.entries.length, 0);
-  const cap = excerptCapFor(own.length + dispatchEntryCount - forkEntryCount);
+  const cap = excerptCapFor(own.length + dispatchEntryCount - forkEntryCount, input.budgetChars);
   const elision: Elision = { chars: 0 };
   const losses = [...input.losses];
   if (input.record.unreadableLines.length > 0) {

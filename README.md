@@ -115,16 +115,16 @@ and the run's report names this option.
 `xhigh` or `max`. Deeper costs more time and money, and raises more findings for the fix waves to work through.
 
 **Code review model** — _default `opus`._ Which model reviews, and the model the observation's own synthesis runs on
-with it. On the `in-session` route it takes an alias only — `opus`, `sonnet`, `haiku` — and anything else, a pinned
-model id or a `[1m]` suffix, starts no round, with a reason naming this option. On the `delegated` route it is used
-verbatim, and `opus[1m]` is available there: the `[1m]` suffix is the one-million-token context window, which lets the
-delegated review read a large diff at all, since it puts the whole diff into its prompt before the model runs — a bare
-alias meets an epic-sized change request there with a "prompt is too long" failure and no review. An alias travels
-between providers; the `[1m]` suffix does not — it selects a long-context beta, measured only against the first-party
-provider, where it works on `opus` and `sonnet` and is refused on `haiku`. On another provider, or on an account
-without that window, it may be refused as well; a round that meets that fails with a reason naming this option. Leave
-it empty to take whatever your credentials already default to on the `delegated` route, and the review agent's own
-model on the `in-session` one.
+with it — the synthesis holds a whole run, so it asks for `opus` and `sonnet` as `opus[1m]` and `sonnet[1m]`. On the
+`in-session` route it takes an alias only — `opus`, `sonnet`, `haiku` — and anything else, a pinned model id or a `[1m]`
+suffix, starts no round, with a reason naming this option. On the `delegated` route it is used verbatim, and `opus[1m]`
+is available there: the `[1m]` suffix is the one-million-token context window, which lets the delegated review read a
+large diff at all, since it puts the whole diff into its prompt before the model runs — a bare alias meets an epic-sized
+change request there with a "prompt is too long" failure and no review. An alias travels between providers; the `[1m]`
+suffix does not — it selects a long-context beta, measured only against the first-party provider, where it works on
+`opus` and `sonnet` and is refused on `haiku`. On another provider, or on an account without that window, it may be
+refused as well; a round that meets that fails with a reason naming this option. Leave it empty to take whatever your
+credentials already default to on the `delegated` route, and the review agent's own model on the `in-session` one.
 
 **Observe runs** — _default on._ Whether each run is observed and comes back as a debrief. See
 [Observation](#observation) for what that means; turning it off stops the whole thing.
@@ -305,9 +305,10 @@ the trace it is bounded by nothing — a note reads what one agent read and wrot
 so it is named and opened the same way. Do not attach it.
 
 **If your account has no long-context window**, that final reading is refused and your debrief carries the facts and
-never the defects. It says so on its face: which model was asked for (`opus[1m]`), and that the provider or account
-behind your credentials refused it. There is nothing to set — which models are used is the plugin's choice, not an
-option, so that every debrief a team produces was judged at the same depth.
+never the defects. It says so on its face: which model was asked for (`opus[1m]` by default), and that the provider or
+account behind your credentials refused it. **Code review model** is what to set: a pinned model id reaches the
+synthesis exactly as written, where `opus` and `sonnet` always gain the suffix. A model without the long window judges
+a refinement but not a delivery, whose trace alone is past such a window.
 
 **Turning it off.** `/plugin` → **deliverer** → **Observe runs**. With it off nothing starts at all: no process, no
 trace and no debrief.
