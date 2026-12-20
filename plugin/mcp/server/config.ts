@@ -123,11 +123,10 @@ export const DEFAULT_BACKEND = "agent";
 /**
  * The effort tiers this server accepts, and the trade that comes with enumerating them.
  *
- * A tier is passed VERBATIM into `/code-review <tier> --comment <url>`, so an unrecognised one is an
- * owner-configuration defect with two possible outcomes, both bad and indistinguishable from here:
- * the review command errors or it ignores the
- * argument and reviews at its own default — a silent depth change the owner set the dial precisely to
- * avoid. So it FAILS CLOSED, in the same shape a malformed environment file already does.
+ * A tier is passed VERBATIM into `/code-review <tier> --include-nits … --comment <url>`, so an
+ * unrecognised one is an owner-configuration defect with two possible outcomes, both bad and
+ * indistinguishable from here: the review command errors or it ignores the argument and reviews
+ * at its own default — a silent depth change the owner set the dial precisely to avoid. So it FAILS CLOSED, in the same shape a malformed environment file already does.
  *
  * The accepted cost, chosen knowingly (PR #11 grill, agenda A15): **a tier the platform adds later is
  * refused by a server shipped before it**, and the owner's fix is a plugin update. This is the one

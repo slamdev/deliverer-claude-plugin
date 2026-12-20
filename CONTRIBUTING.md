@@ -139,6 +139,7 @@ what moved.
 │   │   ├── server/lifecycle.ts            start / poll / cancel, one-in-flight, the deadline
 │   │   ├── server/review-state.ts         the record, the reducer, the published projection
 │   │   ├── server/{agent,scripted}-backend.ts  the real review, and the shipped test double
+│   │   ├── server/posting-instruction.txt  the measured posting text both review routes send, verbatim
 │   │   ├── server/{backend,store,config,env-file}.ts
 │   │   ├── observer/distil.ts             a run's records → its trace; run by hand, CLAUDE_PLUGIN_DATA
 │   │   │                                  required, no host and no model in play
