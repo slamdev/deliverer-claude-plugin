@@ -1155,7 +1155,8 @@ function inSessionRoundLine(round: InSessionRound): string {
         (round.models.length === 0 ? "" : `, on ${round.models.join(", ")}`) +
         (round.unfinishedForkedSkills === 0
           ? ""
-          : `, ${round.unfinishedForkedSkills} of ${round.forkedSkills} not finished by the host's account`);
+          : `, ${round.unfinishedForkedSkills} of ${round.forkedSkills} not finished by the ` +
+            `host's account`);
   const spend =
     round.forkedSkills === 0
       ? "nothing reviewed, so nothing spent on a review"
@@ -1262,8 +1263,8 @@ function spendLine(facts: RunFacts): string {
         `requests cost.`) +
     (!inSession
       ? ""
-      : ` The in-session rounds above are inside this figure rather than beside it: their reviews ` +
-        `ran in the run's own session, and their estimates are their share of it.`)
+      : ` The in-session rounds above are inside this figure rather than beside it: their ` +
+        `reviews ran in the run's own session, and their estimates are their share of it.`)
   );
 }
 

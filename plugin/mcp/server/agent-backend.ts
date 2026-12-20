@@ -10,13 +10,13 @@
  *
  * Three things about it are decisions rather than details, and each one is load-bearing:
  *
- *  - **The prompt form is what decides what gets reviewed.** `/code-review <effort> … --comment <url>`
- *    reviews the change request rather than the local tree: a bare ref reviews the working diff and
- *    finds nothing, because the change request's commits are not in that tree. The flag asks for the
- *    findings as inline comments, and on the forge the command was written for it delivers them; on
- *    a forge it was not written for, it was measured to post nothing and say so. So the prompt
- *    carries a posting instruction after the URL as well as the flag — see `POSTING_INSTRUCTION`
- *    below.
+ *  - **The prompt form is what decides what gets reviewed.**
+ *    `/code-review <effort> … --comment <url>` reviews the change request rather than the local
+ *    tree: a bare ref reviews the working diff and finds nothing, because the change request's
+ *    commits are not in that tree. The flag asks for the findings as inline comments, and on the
+ *    forge the command was written for it delivers them; on a forge it was not written for, it was
+ *    measured to post nothing and say so. So the prompt carries a posting instruction after the URL
+ *    as well as the flag — see `POSTING_INSTRUCTION` below.
  *  - **No structured output format.** Measured across three identical prototype runs, setting one
  *    cost roughly 1.7× the money and 1.9× the time to return ZERO findings while still reporting
  *    success — a silent failure with nothing to detect it by. There is also nothing to parse for:
@@ -66,10 +66,11 @@
  *
  * **How the review is authenticated.** Nothing here reads, forwards or names a credential. The
  * plugin's `code_review_claude_env_file` option names a `.env` file — optional, but this route
- * refuses to start without one — `./config.ts` parses it, and its variables are layered over this process's own environment for the SDK
- * subprocess. That is the whole mechanism. The alternative it replaced — copying a fixed set of
- * `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_*` variables through the MCP configuration — made the
- * plugin quietly single-provider and gave an owner authenticated any other way no way in.
+ * refuses to start without one — `./config.ts` parses it, and its variables are layered over this
+ * process's own environment for the SDK subprocess. That is the whole mechanism. The alternative it
+ * replaced — copying a fixed set of `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_*` variables through the
+ * MCP configuration — made the plugin quietly single-provider and gave an owner authenticated any
+ * other way no way in.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

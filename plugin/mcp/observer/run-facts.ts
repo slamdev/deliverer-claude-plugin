@@ -429,7 +429,14 @@ export function runFactsOf(input: RunFactsInput): RunFacts {
   // Last, because both of them compare what is ABOVE against what is on disk: the dispatches this
   // reading settled on and the extent it chose have to exist before either can be checked
   // (the-observation-reports-the-whole-run ticket 05; D10 and D11).
-  crossCheckDispatchRecords(input.dispatchRecords, dispatches, forkedSkills, entries, bounds, losses);
+  crossCheckDispatchRecords(
+    input.dispatchRecords,
+    dispatches,
+    forkedSkills,
+    entries,
+    bounds,
+    losses,
+  );
   crossCheckAttributionOutside(entries, bounds, losses);
 
   return {

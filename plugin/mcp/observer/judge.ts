@@ -112,8 +112,9 @@ import {
  * 04): an in-session round is dispatched on the option's value, and a dispatch refuses the `[1m]`
  * suffix. This call is not a dispatch and takes the suffix, and it needs it: it holds a whole run,
  * and a delivery's trace is at `./trace.ts`'s floor — past a bare alias's window — before a single
- * note is beside it. So `synthesisModel` below asks for the long-context form of this alias, and of
- * `sonnet`, the one other alias that has one; the review keeps the bare one it can be dispatched on.
+ * note is beside it. So `synthesisModel` below asks for the long-context form of this alias, and
+ * of `sonnet`, the one other alias that has one; the review keeps the bare one it can be dispatched
+ * on.
  *
  * **It is `code_review_model`'s manifest default, written out here, and the two move together.**
  * `./model-env.ts` reads the owner's own value and falls back to this one, and that variable is

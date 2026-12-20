@@ -141,7 +141,8 @@ export const PLUGIN_NAME = "deliverer";
 
 /** An agent type with this plugin's `deliverer:` prefix taken off, and any other left as it is. */
 export function bareAgentName(agentType: string): string {
-  return agentType.startsWith(`${PLUGIN_NAME}:`) ? agentType.slice(PLUGIN_NAME.length + 1) : agentType;
+  const prefix = `${PLUGIN_NAME}:`;
+  return agentType.startsWith(prefix) ? agentType.slice(prefix.length) : agentType;
 }
 
 /** The two skills a **run** can be. Recorded verbatim; a third would be reported, not refused. */
@@ -374,7 +375,9 @@ export async function readDispatchRecords(recordPath: string): Promise<{
     records.push({
       agentId: name.replace(/^agent-/, "").replace(/\.jsonl$/, ""),
       sidecar: await readSidecar(path.replace(/\.jsonl$/, ".meta.json"), name, losses),
-      forkedSkill: await readForkedSkillMarker(path.replace(/\.jsonl$/, ".forked-skill.marker.json")),
+      forkedSkill: await readForkedSkillMarker(
+        path.replace(/\.jsonl$/, ".forked-skill.marker.json"),
+      ),
       file,
     });
   }

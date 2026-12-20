@@ -126,7 +126,8 @@ export const DEFAULT_BACKEND = "agent";
  * A tier is passed VERBATIM into `/code-review <tier> --include-nits … --comment <url>`, so an
  * unrecognised one is an owner-configuration defect with two possible outcomes, both bad and
  * indistinguishable from here: the review command errors or it ignores the argument and reviews
- * at its own default — a silent depth change the owner set the dial precisely to avoid. So it FAILS CLOSED, in the same shape a malformed environment file already does.
+ * at its own default — a silent depth change the owner set the dial precisely to avoid. So it FAILS
+ * CLOSED, in the same shape a malformed environment file already does.
  *
  * The accepted cost, chosen knowingly (PR #11 grill, agenda A15): **a tier the platform adds later is
  * refused by a server shipped before it**, and the owner's fix is a plugin update. This is the one
@@ -185,8 +186,8 @@ export interface ReviewConfig {
   effortTierError: string | null;
   /**
    * the variables the owner's environment file assigned. Empty when no file was named: the option
-   * is optional, because only the **delegated review** reads it (ADR-0009's amendment). "No file" is
-   * then `claudeEnvError`, and the empty map that comes with it never reaches a backend because
+   * is optional, because only the **delegated review** reads it (ADR-0009's amendment). "No file"
+   * is then `claudeEnvError`, and the empty map that comes with it never reaches a backend because
    * every `code_review_start` is refused first.
    */
   claudeEnv: Record<string, string>;

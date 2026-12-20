@@ -16,7 +16,14 @@
  */
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { formatDuration, tokenDetail, UNKNOWN_STAMP, type Trace, type TraceForkedSkill, type TraceLine } from "./trace.ts";
+import {
+  formatDuration,
+  tokenDetail,
+  UNKNOWN_STAMP,
+  type Trace,
+  type TraceForkedSkill,
+  type TraceLine,
+} from "./trace.ts";
 
 /** Read by a human attaching a file, who reads the name and nothing else. */
 export const TRACE_FILE_NAME = "DO-NOT-FORWARD-trace.txt";
@@ -230,8 +237,8 @@ export function renderTrace(trace: Trace): string {
         `${trace.counts.dispatchEntries} across ${trace.dispatches.length} dispatch records` +
         (trace.forkedSkills.length === 0
           ? ")"
-          : ` and ${trace.forkedSkills.length} forked-skill records, whose entries are counted and ` +
-            `never traced)`),
+          : ` and ${trace.forkedSkills.length} forked-skill records, whose entries are ` +
+            `counted and never traced)`),
     ),
   );
   out.push(row("dispatches", String(trace.counts.dispatches)));
@@ -267,9 +274,8 @@ export function renderTrace(trace: Trace): string {
   // Labelled without a leading `#`, so counting the `#` rows still counts the dispatches.
   for (const forked of trace.forkedSkills) {
     const under = forked.parentOrdinal === undefined ? "no dispatch" : `#${forked.parentOrdinal}`;
-    out.push(
-      row(`forked skill ${forked.skillName} under ${under}`, tokenDetail(forked.tokens) || "none recorded"),
-    );
+    const tokens = tokenDetail(forked.tokens) || "none recorded";
+    out.push(row(`forked skill ${forked.skillName} under ${under}`, tokens));
   }
   out.push("");
 
@@ -336,11 +342,16 @@ export function renderTrace(trace: Trace): string {
  */
 function forkedSkillLine(forked: TraceForkedSkill, prefix: string): string {
   const finished =
-    forked.finished === undefined ? "finish not recorded" : forked.finished ? "finished" : "unfinished";
+    forked.finished === undefined
+      ? "finish not recorded"
+      : forked.finished
+        ? "finished"
+        : "unfinished";
   return (
-    `${prefix}forked skill ${forked.skillName} record ${forked.recordPath} — ${forked.entryCount} entries · ` +
-    `${forked.startedAt ?? "?"} to ${forked.endedAt ?? "?"} · on ${forked.model ?? "an unrecorded model"} ` +
-    `· ${finished} · ${tokenDetail(forked.tokens) || "no tokens recorded"} · nothing it said is traced`
+    `${prefix}forked skill ${forked.skillName} record ${forked.recordPath} — ` +
+    `${forked.entryCount} entries · ${forked.startedAt ?? "?"} to ${forked.endedAt ?? "?"} · ` +
+    `on ${forked.model ?? "an unrecorded model"} · ${finished} · ` +
+    `${tokenDetail(forked.tokens) || "no tokens recorded"} · nothing it said is traced`
   );
 }
 

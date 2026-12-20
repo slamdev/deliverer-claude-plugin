@@ -473,7 +473,8 @@ export function buildTrace(input: DistilInput): Trace {
   const forkedSkillEntryCount = input.dispatchRecords
     .filter((record) => record.forkedSkill !== undefined)
     .reduce((total, record) => total + record.file.entries.length, 0);
-  const cap = excerptCapFor(own.length + dispatchEntryCount - forkedSkillEntryCount, input.budgetChars);
+  const traced = own.length + dispatchEntryCount - forkedSkillEntryCount;
+  const cap = excerptCapFor(traced, input.budgetChars);
   const elision: Elision = { chars: 0 };
   const losses = [...input.losses];
   if (input.record.unreadableLines.length > 0) {
@@ -1159,7 +1160,9 @@ function buildDispatch(input: DispatchInput): TraceDispatch {
     // (run-observation ticket 06).
     reportInFull:
       header ??
-      (input.result === undefined || background ? lastSaid : collapse(input.result.block["content"])),
+      (input.result === undefined || background
+        ? lastSaid
+        : collapse(input.result.block["content"])),
     lines,
     continues,
     continuesReturned,
@@ -1189,10 +1192,11 @@ const REVIEW_HEADER: readonly (readonly [string, RegExp])[] = [
  *
  * **The body is the review itself.** A `completed` in-session round's report carries the review's
  * text verbatim, which is prose about somebody else's change request and every finding in it, so
- * neither the trace's excerpt of the report nor a **dispatch note**'s reading of it may hold it. The
- * header — route, review id, status, refused ids — is the plugin's own account of how the round ran,
- * and `./run-facts.ts` reads a round's route and status off it. A line in place of the body says it
- * was withheld, so a note does not read a report it never saw as one that left its findings out.
+ * neither the trace's excerpt of the report nor a **dispatch note**'s reading of it may hold it.
+ * The header — route, review id, status, refused ids — is the plugin's own account of how the
+ * round ran, and `./run-facts.ts` reads a round's route and status off it. A line in place of the
+ * body says it was withheld, so a note does not read a report it never saw as one that left its
+ * findings out.
  *
  * **A delegated round's report is left whole**, as it always was, and a run of delegated rounds
  * replays byte for byte as it did.
