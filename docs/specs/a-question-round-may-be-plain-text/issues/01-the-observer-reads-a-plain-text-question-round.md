@@ -151,3 +151,56 @@ the walk used a copy whose live extent reaches the turn. CONTRIBUTING's new bull
   above its question line, which stays out like any question.
 
 `(cd plugin/mcp && npm run typecheck && npm run lint)` exits 0 on this branch.
+
+**Review fixes (2026-12-20, branch `review-fixes`).**
+
+- *The extent no longer takes in work after an abandoned refinement.* An answer typed to a question round asked in text
+  keeps the extent open only where something mechanically the run's follows it: a dispatch, an `AskUserQuestion`, a
+  task update, a review call, a put-back, deliverer attribution, or what answered or reported back one of those. The
+  first answer with none after it is the extent's last entry, so its question round is still answered and its wait
+  booked. The run is still read as waiting on a question round it went on to ask in text past that answer, so the
+  timing holds while the figures wait for the run's next signal. `runBoundsOf`'s comment gives why neither the
+  run's own signals nor a further question round would do, and what the bound costs. On a synthetic copy of
+  `a8dd62f4…` (entries 1–409 less 393 and 396, then three turns of prose and two typed turns copied from 400–409 with
+  fresh ids and timestamps), the integration tip booked 15 question rounds, 4 of them asked in text. This branch books
+  12, 1 asked in text, with 30 entries outside the extent.
+- *Continues that never released.* Of the 277 `SendMessage` continues in the 102 run records, 273 have a result
+  naming the agent they resumed (`resumedAgentId`), and every one of those was notified. The 4 never notified are
+  refinements `3b3d9e81…` at entry 444, `833d7c71…` at 179 and `5a068748…` at 141, and build `31cc5dd2…` at 651. None
+  of their results names a resumed agent: two say `queuedForAgent` and two say nothing more. Each went to an agent
+  whose earlier task was still running, either its dispatch or an earlier continue. That task's own notification,
+  naming the same agent by `<task-id>`, followed 6 to 19 entries later. A continue is now released by any of three
+  things: its own notification, a result that names no resumed agent, or a later first notification naming its agent.
+  With `/deliverer:build` masked out of each of the three refinements' closing turns, cut there, the integration tip
+  reads no question round at that turn, and this branch reads each as asked in text and waiting. **What remains:** a
+  continue that addresses its agent by `name` rather than by id is released only by its own notification or its
+  result. No record on the machine has one.
+- *One reading.* `runBoundsOf` pairs every call with its result and its notification once. Step 2's signals and the
+  question-round reading both read that pairing. `./distil.ts` settles the bounds once and hands the record, its
+  dispatch records and the bounds on, so the facts no longer read the record or settle the bounds a second time.
+
+**Re-verified on `review-fixes`**, with the same tools and bounds as above:
+
+- `(cd plugin/mcp && npm run typecheck && npm run lint)` and `(cd e2e-tests && npm run typecheck && npm run lint)`
+  exit 0.
+- *Replay* of the 191 baseline records: 202 files byte-identical to the `0d7ccb6` baseline and 2 differing, both
+  `a8dd62f4…`'s, as before. Against this ticket's own replay: 203 identical, 1 differing on purpose. `a8dd62f4…`'s
+  trace header row reads `21, 2 of them asked in text` where it read `21 (2 asked in text)`, because the trace, the
+  debrief and the judge now share one wording. Its debrief is unchanged: 21 question rounds, 2 of them asked in text
+  and the other 19 carrying 48 questions, and 18h45m waited, 18h27m of it on answers. Replayed twice into one data
+  directory, `debrief-2.md` is identical.
+- *The waiting walk*, on copies cut as above:
+  - *a prefix ending on the question round* (406, less 393 and 396) is still `watching` after 8s with `.announce/`
+    empty, and counts `12, 1 of them asked in text`. `hooks/observe-run.sh` fed a `Stop` for it prints 0 bytes,
+    exits 0 and starts nothing;
+  - *appending the typed answer* (407–409) rewrites the debrief with the question round answered, answer wait 3h40m
+    → 4h25m. Appending the run's next turn (410–415) gives 13 question rounds, still `watching` after 20s, nothing
+    announced;
+  - *a prefix ending on a turn that names `/deliverer:build`* (686, `SETTLE_MS=1e9`) and *a build record cut the same
+    way* (`8e394d32…` at 452, `SETTLE_MS=1e9`) both finalise on the idle bound. The walk's outcome comes at 7.4s,
+    the 3s after-finalise watch included;
+  - beside those four: the 406 prefix plus the answer plus one more turn asking in text with no signal stays
+    `watching` after 33s, nothing announced, with the figures at 12 question rounds. Dispatches in flight
+    (`cb6d8559…` at 316, `a8dd62f4…` at 379) finalise on the idle bound. The ceiling, set to the turn's age plus
+    12s, finalises with the waiting marker (outcome at 14.4s). The 686 cut with `/deliverer:build` masked stays
+    `watching` past the settle bound.

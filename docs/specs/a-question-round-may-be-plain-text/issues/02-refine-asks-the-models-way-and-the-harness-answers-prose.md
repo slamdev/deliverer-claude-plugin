@@ -126,10 +126,32 @@ ones:
   `assertGrillingAnswered`'s check that a question was asked. `toolRounds`, `textRounds` and `nothingAsked` split it.
   `AnsweredQuestion.asked` says which way each answer came, and a prose round is one entry: its question is the prose
   and its answer the reply.
-- **The text path runs inside the stream loop**, which is safe because by the rule's own reading the run is idle at
-  that point. A turn that ended in an error result is still a turn end, and the rule is applied to it.
+- **The text path runs inside the stream loop**, which is safe because by the rule's own reading the run is
+  **waiting** at that point. A turn that ended in an error result is still a turn end, and the rule is applied to it.
 
 **Left unticked: the paid run, and what depends on it.** This ticket's scope here ran no refine or build happy-path
 test and created nothing on a forge. Ticket 01's observer is being built in parallel, and the paid run is its live
 check as well, so the orchestrator runs it on the integration branch after both tickets merge. Its cost, the rounds it
 answered through the tool and in text, and the replay and waiting walk on its record will be recorded here then.
+
+**Review fixes (2026-12-20, branch `review-fixes`).** Checked as above: both packages' typecheck and lint exit 0,
+and no paid run was made.
+
+- **The diagnostics now prove the in-flight reading was live, or that it was not.** The driver counts the
+  background-task events the stream delivers: each `background_tasks_changed`, the most dispatches that level ever
+  held in flight at once, and the `task_started` and `task_notification` edges beside them. `RunOutcome` carries the
+  counts and the refine run's first diagnostic line prints them. On the paid run, dispatches started and notified with
+  no `background_tasks_changed` beside them would mean the text path read every turn end as having nothing in flight.
+  That is still the open claim above, and these counts are what will settle it.
+- **One line for the question rounds.** The second diagnostic line gives the question rounds once, through the tool
+  and asked in text, with the questions those through the tool carried. It also gives the turn ends that asked
+  nothing.
+- **One constant, and no cycle.** `/deliverer:build` is `run.ts`'s `BUILD_COMMAND`, read by the refine run's
+  `finished` as well as by the driver's rule. `ASK_TOOL` moved from the responder to the driver, so the responder
+  imports from the driver and the driver imports nothing from its seat.
+- **The README's record count is true now.** A turn end with no prose is read as asking nothing without a model call
+  and leaves no record. A retry after a failed attempt leaves one more.
+- **Stage 3's put-back** carries "every answer quoted in full as the human gave it" rather than "the option picked and
+  any free text". The review held that the old phrase belonged to the answer pad this ticket removed, which overrides
+  the answer given to the skill review's fourth finding above. Stage 1's third step is now worded **Ask the round.**,
+  as its two sibling steps are.
