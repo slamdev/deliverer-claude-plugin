@@ -186,6 +186,21 @@ Claude interviews you about the idea — what problem it solves, what it must no
 you — until nothing important is left silently assumed. **Stay in the room for this part**; it is the only stage that
 needs you.
 
+Claude asks its questions as text, and you answer by typing. If you would rather pick answers from Claude Code's
+question picker, say so in a `CLAUDE.md`: `~/.claude/CLAUDE.md` for all your own sessions, or a repository's
+`CLAUDE.md` or `.claude/CLAUDE.md` for everyone who works in it. This clause, for example, has each round written out
+first and then put to you through the picker:
+
+````markdown
+## Asking the human
+
+Every question is written, then picked — the grilling rounds above all. First as text, in the skill's own prose format
+where it has one: each question's context, every plausible answer with what follows from it, and the recommended one.
+Then through `AskUserQuestion` as the answer pad: each option a short label pointing back at an answer the text spelled
+out, the recommended one marked and first. Open-ended is no exemption: put the plausible answers in the options and let
+the free-text escape carry the rest. Up to four questions per call, `multiSelect` when the answers are not exclusive.
+````
+
 It then writes the spec and cuts the tickets, and reports back with the questions it could not close and the command
 that builds the epic.
 
@@ -223,15 +238,15 @@ maintains the plugin. It is on by default and you do not have to do anything to 
 **What it does.** When you type `/deliverer:refine` or `/deliverer:build`, the plugin starts a separate process beside
 your run. It reads the session records Claude Code already writes for every session and every agent a session
 dispatches, and turns them into a debrief: what the plugin's own machinery did, how long each stage took, how many
-questions it put to you, how long it waited on you, what the reviews ended on, and what the whole run spent in tokens.
-It then reads all of that — and each dispatch from the inside — and names the **defects**: the things the run cost you
-that it did not have to, each with the grounds from the run's own conduct that show it. An epic takes several runs, and
-each later one reads the debriefs the earlier ones left beside it, so something the epic paid for twice is named as that
-rather than reported twice over. A line then names the debrief and where it is, and **your next prompt is where you
-can count on it** — including the first prompt of a session you open days later, so a debrief is never lost with the
-terminal you ran in. There is a line when a run stops, too, but a debrief is only finished off once the session ends
-or the run has been quiet for about half an hour: at the moment your run stops there is usually nothing final to name
-yet, and that line says nothing at all rather than pointing at a debrief still being written.
+question rounds it put to you, how long it waited on you, what the reviews ended on, and what the whole run spent in
+tokens. It then reads all of that — and each dispatch from the inside — and names the **defects**: the things the run
+cost you that it did not have to, each with the grounds from the run's own conduct that show it. An epic takes several
+runs, and each later one reads the debriefs the earlier ones left beside it, so something the epic paid for twice is
+named as that rather than reported twice over. A line then names the debrief and where it is, and **your next prompt is
+where you can count on it** — including the first prompt of a session you open days later, so a debrief is never lost
+with the terminal you ran in. There is a line when a run stops, too, but a debrief is only finished off once the session
+ends or the run has been quiet for about half an hour: at the moment your run stops there is usually nothing final to
+name yet, and that line says nothing at all rather than pointing at a debrief still being written.
 
 **It cannot affect your run.** The observer runs outside the run entirely, in its own process, with its own session and
 its input and output closed. It never speaks into your session while a run is going, never asks the run for anything,
@@ -240,10 +255,10 @@ untouched. A run that fell over is observed exactly like one that finished — t
 
 **What a debrief may and may not contain.** It is bounded to the plugin's own machinery: its skills, its agents, its
 dispatches, its timings and its spend. It carries **nothing from your repository** — no code, no spec, no ticket, no
-branch and no path — and **no word of what you and the run said to each other**: how many questions you were asked and
-how long you were waited on, never the questions or the answers. The one thing of yours it names is the epic's short
-name, which is what groups an epic's several runs together. That bound is what makes it safe to forward without
-reading it first, and the debrief says so at the top and again at the bottom, along with where to send it.
+branch and no path — and **no word of what you and the run said to each other**: how many question rounds you were asked
+and how long you were waited on, never the questions or the answers. The one thing of yours it names is the epic's short
+name, which is what groups an epic's several runs together. That bound is what makes it safe to forward without reading
+it first, and the debrief says so at the top and again at the bottom, along with where to send it.
 
 Kept beside the debrief is the **trace** it was worked out from. That one is bounded by nothing — it holds whatever the
 run touched — so it is named `DO-NOT-FORWARD-trace.txt` and says the same thing on its first line. It is there so you

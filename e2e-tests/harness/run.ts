@@ -9,8 +9,12 @@
  * implemented.
  *
  * So this module keeps the result and the host's stderr, and deliberately keeps no message stream.
- * The one thing it does reach into mid-run is the permission callback, which is not an observation:
- * it is where the human would have been sitting.
+ * What it does reach into mid-run is where the human would have been sitting, which is not an
+ * observation. A question reaches that seat one of two ways (a-question-round-may-be-plain-text).
+ * Through `AskUserQuestion`, the host asks the permission callback, which answers it. In text, the
+ * **orchestrator** simply writes its questions and ends its turn. That second way is why a refine
+ * run reads two things off the stream as they pass, and keeps neither once the run is over: the
+ * main thread's own prose, and the host's level of background work in flight.
  *
  * The ceilings are enforced here because this is the only place that knows both what a run has
  * spent and how long it has been going. The wall clock is the harness's own timer, since nothing
@@ -37,6 +41,15 @@
  * The run's own last word is the first: a report that names the call that delivers what it built is
  * a run that reached its final stage. Silence is the backstop — nothing at all for the grace period
  * below — because a report whose wording moves must not hang a test until the wall clock.
+ *
+ * **A refine run's turn end can also be a question round asked in text**, and then the run is
+ * waiting on its human rather than over. The rule that says so is the spec's, and the **observer**
+ * applies the same one to the records: a turn that ended with no **dispatch** in flight, no
+ * `AskUserQuestion` unanswered, and nothing in it naming `/deliverer:build`. A fixed rule over what
+ * the stream carries, and no model reads the turn to decide. A turn that meets it goes to the
+ * **responder**'s text path, which either types one reply in as the human's next turn or says that
+ * nothing was asked. Then nothing is typed, and silence ends the run as it always did. A build run
+ * hands the driver no text path, so none of this ever fires on one.
  */
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -86,6 +99,35 @@ const IDLE_GRACE_MS = 10 * 60 * 1000;
 /** How often that silence, and what has been spent beside the run, are checked. */
 const WATCH_POLL_MS = 15_000;
 
+/**
+ * The call a refinement's **report** ends on, so a turn naming it is a run that is over.
+ *
+ * The third clause of the rule for a question round asked in text: a turn whose prose names this
+ * is never read as one. The refine run's own `finished` looks for it in the report
+ * (`./refine-run.ts`), and the driver looks for it in everything the main thread wrote that turn —
+ * one constant for both, so the two can never name different calls.
+ */
+export const BUILD_COMMAND = "/deliverer:build";
+
+/**
+ * The host's tool for putting a question to the human, and the one call the permission callback
+ * is asked about that the driver counts while it waits.
+ *
+ * Here, beside the session it belongs to, rather than in the seat that answers it: the responder
+ * reads it from the driver (`./responder.ts`), and the driver reaches into no seat.
+ */
+export const ASK_TOOL = "AskUserQuestion";
+
+/**
+ * The human's seat at a question round asked in text (a-question-round-may-be-plain-text).
+ *
+ * It is handed the **orchestrator**'s own prose since the human last spoke, main thread only, and
+ * the run's abort signal. It returns the one message the human types back, or `null`, which says
+ * nothing was asked and so nothing is typed. It never throws: a seat that could not answer says so
+ * in its own record, exactly as the permission callback does.
+ */
+export type TextRoundAnswerer = (prose: string, signal: AbortSignal) => Promise<string | null>;
+
 export interface RunOptions {
   readonly runDirectory: RunDirectory;
   /** where the session runs: the clone, which is how a fixture's conventions reach the plugin */
@@ -95,6 +137,14 @@ export interface RunOptions {
   readonly ceilings: Ceilings;
   /** the human's seat: everything allowed, every question answered (`./responder.ts`) */
   readonly canUseTool: CanUseTool;
+  /**
+   * The same seat, for a question round asked in text rather than through the tool.
+   *
+   * Optional, and a refine run is the only one that passes it. Its absence is what drives a build
+   * run exactly as before: a delivery is unattended, and a build turn that ends with nothing in
+   * flight still means finished or stuck.
+   */
+  readonly answerTextRound?: TextRoundAnswerer;
   /**
    * What the harness's own agents have spent so far, so one ceiling covers the whole run.
    *
@@ -152,6 +202,16 @@ export interface RunOutcome {
    * open, and worth seeing in a diagnostic.
    */
   readonly resultsSeen: number;
+  /**
+   * What the stream told the driver of background work, counted as it passed
+   * (a-question-round-may-be-plain-text review).
+   *
+   * The text path's "no dispatch in flight" rests on `background_tasks_changed` alone, and that the
+   * event reaches the stream by default was read off the SDK's types and never seen. A paid run
+   * that prints these is the evidence: dispatches started and notified with no level event beside
+   * them means the in-flight reading was blind for that run.
+   */
+  readonly backgroundTasks: BackgroundTaskEvents;
   readonly numTurns: number;
   readonly sessionId: string;
   readonly stderr: readonly string[];
@@ -184,22 +244,12 @@ export async function driveRun(options: RunOptions): Promise<RunOutcome> {
   timer.unref();
 
   // The input stream, held open until the run is over. Closing it is what ends the session.
-  let closeInput: (() => void) | undefined;
-  const inputClosed = new Promise<void>((resolve) => {
-    closeInput = resolve;
-  });
-  async function* held(): AsyncGenerator<SDKUserMessage> {
-    yield {
-      type: "user",
-      message: { role: "user", content: options.command },
-      parent_tool_use_id: null,
-    };
-    await inputClosed;
-  }
+  const input = holdInput(options.command);
+  const turns = readTurns();
 
   const stderr: string[] = [];
   const session = query({
-    prompt: held(),
+    prompt: input.messages,
     options: {
       cwd: options.cwd,
       // User and project settings and nothing else. User scope is the run's own configuration
@@ -212,7 +262,7 @@ export async function driveRun(options: RunOptions): Promise<RunOutcome> {
       // callback is what the host asks when it has an `AskUserQuestion` to put and no human to put
       // it to.
       permissionMode: "bypassPermissions",
-      canUseTool: options.canUseTool,
+      canUseTool: turns.counting(options.canUseTool),
       // Pinned rather than inherited, for the reason beside the two constants: an orchestrator and
       // a sweep that take the machine's default make two runs of one test two measurements.
       model: RUN_MODEL,
@@ -271,7 +321,7 @@ export async function driveRun(options: RunOptions): Promise<RunOutcome> {
   // for the grace period is over, whatever its report happened to say. The spend is watched on the
   // same beat, because what is spent beside the run moves while the run itself says nothing.
   const watch = setInterval(() => {
-    if (result !== undefined && Date.now() - lastHeardFrom >= IDLE_GRACE_MS) closeInput?.();
+    if (result !== undefined && Date.now() - lastHeardFrom >= IDLE_GRACE_MS) input.close();
     holdSpendBetweenThem();
   }, WATCH_POLL_MS);
   watch.unref();
@@ -279,12 +329,27 @@ export async function driveRun(options: RunOptions): Promise<RunOutcome> {
   try {
     for await (const message of session) {
       lastHeardFrom = Date.now();
+      turns.read(message);
       if (message.type !== "result") continue;
       result = message;
       resultsSeen += 1;
       holdSpendBetweenThem();
       const report = message.subtype === "success" ? message.result : "";
-      if (await options.finished?.(report) === true) closeInput?.();
+      const ended = turns.end(report);
+      if (await options.finished?.(report) === true) {
+        input.close();
+        continue;
+      }
+      // The text path, for a refine run alone. A turn that met the rule is handed to the seat, and
+      // what it types back is the human's next turn. Where it says nothing was asked, nothing is
+      // typed and the silence backstop above ends the run.
+      if (options.answerTextRound === undefined || !ended.waitingOnTheHuman) continue;
+      const reply = await options.answerTextRound(ended.prose, stopped.signal);
+      if (reply === null || stopped.signal.aborted) continue;
+      turns.humanSpoke();
+      input.type(reply);
+      // The seat's own thinking time is not the run's silence.
+      lastHeardFrom = Date.now();
     }
   } catch (error) {
     // The host raises after reporting a run it stopped itself — a budget it reached arrives as a
@@ -294,7 +359,7 @@ export async function driveRun(options: RunOptions): Promise<RunOutcome> {
   } finally {
     clearTimeout(timer);
     clearInterval(watch);
-    closeInput?.();
+    input.close();
   }
 
   const elapsedMs = Date.now() - started;
@@ -339,10 +404,201 @@ export async function driveRun(options: RunOptions): Promise<RunOutcome> {
     costUsd: result.total_cost_usd,
     durationMs: elapsedMs,
     resultsSeen,
+    backgroundTasks: turns.backgroundTasks(),
     numTurns: result.num_turns,
     sessionId: result.session_id,
     stderr,
     environment,
+  };
+}
+
+/** The input stream a session reads, and the two things the harness ever does to it. */
+interface HeldInput {
+  readonly messages: AsyncIterable<SDKUserMessage>;
+  /** the human's next turn, typed into the held input. Typed after `close`, it reaches nobody */
+  type(text: string): void;
+  /** the end of the input, which is what ends the session */
+  close(): void;
+}
+
+/**
+ * The command first, then whatever the human's seat types, held open until it is closed.
+ *
+ * Held open for the reason the header gives. The queue is what lets a reply to a question round
+ * asked in text reach the same session as the human's next turn, rather than a session of its own.
+ */
+function holdInput(command: string): HeldInput {
+  const typed: string[] = [];
+  let open = true;
+  let wake: (() => void) | undefined;
+  const nudge = (): void => {
+    const waiting = wake;
+    wake = undefined;
+    waiting?.();
+  };
+  const turn = (text: string): SDKUserMessage => ({
+    type: "user",
+    message: { role: "user", content: text },
+    parent_tool_use_id: null,
+  });
+  async function* messages(): AsyncGenerator<SDKUserMessage> {
+    yield turn(command);
+    for (;;) {
+      const next = typed.shift();
+      if (next !== undefined) {
+        yield turn(next);
+        continue;
+      }
+      if (!open) return;
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+    }
+  }
+  return {
+    messages: messages(),
+    type(text) {
+      if (!open) return;
+      typed.push(text);
+      nudge();
+    },
+    close() {
+      open = false;
+      nudge();
+    },
+  };
+}
+
+/** One turn end, as the rule for a question round asked in text reads it. */
+interface TurnEnd {
+  /** no dispatch in flight, no `AskUserQuestion` unanswered, nothing naming the hand-over call */
+  readonly waitingOnTheHuman: boolean;
+  /** the main thread's own prose since the human last spoke: what the seat is handed to read */
+  readonly prose: string;
+}
+
+/** The background-task events a run's stream delivered, by kind. */
+export interface BackgroundTaskEvents {
+  /** `background_tasks_changed`: the level the in-flight reading replaces its count with */
+  readonly changed: number;
+  /** the most dispatches that level ever counted in flight at once */
+  readonly mostInFlight: number;
+  /** `task_started` and `task_notification`, the edges the level is read instead of */
+  readonly started: number;
+  readonly notified: number;
+}
+
+/** What the driver reads off the stream as it passes, to apply that rule at each turn end. */
+interface TurnReading {
+  /** the permission callback, wrapped so a tool question still waiting on it is counted */
+  counting(canUseTool: CanUseTool): CanUseTool;
+  read(message: SDKMessage): void;
+  /** the turn that just ended, read against the rule. The next turn's prose starts empty */
+  end(report: string): TurnEnd;
+  /** the human typed: their seat's next read starts from what the run says after this */
+  humanSpoke(): void;
+  /** every background-task event read so far */
+  backgroundTasks(): BackgroundTaskEvents;
+}
+
+/**
+ * The rule for a question round asked in text, read off the stream (a-question-round-may-be-plain-
+ * text). Each clause is read where the stream carries it, and the session records are never read.
+ *
+ * - **A dispatch in flight** is read from the host's `background_tasks_changed`, the level of live
+ *   background work. The SDK's own guidance is to replace the set with each payload rather than
+ *   pair `task_started` with `task_notification`, so a missed edge cannot wedge a stale entry, and
+ *   that is what this does. A put-back continue is in it too: the host registers a resumed agent as
+ *   background work. Two kinds of entry are left out. An `ambient` one is housekeeping rather than
+ *   activity, by the SDK's own definition. One a dispatched agent launched, which carries a
+ *   `parent_task_id`, wakes that agent and not the **orchestrator**, so it cannot be what the turn
+ *   ended to wait for. Anything else the main thread left running counts, whatever its kind,
+ *   because its notification is what wakes the run.
+ * - **An `AskUserQuestion` unanswered** is a permission callback for one that has not returned. A
+ *   question round asked through the tool is answered inside the callback before the turn can go
+ *   on, so at a main-thread turn end this is all but always clear. It is counted rather than
+ *   assumed.
+ * - **Naming the hand-over call** is looked for in every text the main thread wrote this turn, and
+ *   in the report.
+ *
+ * "Since the human last spoke" runs from the command, from a reply the seat typed, and from the
+ * answer to a main-thread `AskUserQuestion`, whose tool result the stream carries in order.
+ * A dispatch's own prose is never in it: only messages with no parent tool use and no agent id are
+ * the main thread's.
+ */
+function readTurns(): TurnReading {
+  let inFlight = 0;
+  const events = { changed: 0, mostInFlight: 0, started: 0, notified: 0 };
+  let toolQuestionsWaiting = 0;
+  const askedThroughTool = new Set<string>();
+  let sinceHumanSpoke: string[] = [];
+  let thisTurn: string[] = [];
+
+  return {
+    counting(canUseTool) {
+      return async (toolName, input, options) => {
+        if (toolName !== ASK_TOOL) return canUseTool(toolName, input, options);
+        toolQuestionsWaiting += 1;
+        try {
+          return await canUseTool(toolName, input, options);
+        } finally {
+          toolQuestionsWaiting -= 1;
+        }
+      };
+    },
+    read(message) {
+      if (message.type === "system" && message.subtype === "background_tasks_changed") {
+        inFlight = message.tasks.filter(
+          (task) => task.ambient !== true && task.parent_task_id === undefined,
+        ).length;
+        events.changed += 1;
+        events.mostInFlight = Math.max(events.mostInFlight, inFlight);
+        return;
+      }
+      if (message.type === "system" && message.subtype === "task_started") {
+        events.started += 1;
+        return;
+      }
+      if (message.type === "system" && message.subtype === "task_notification") {
+        events.notified += 1;
+        return;
+      }
+      if (message.type === "assistant") {
+        if (message.parent_tool_use_id !== null || message.agent_id !== undefined) return;
+        for (const block of message.message.content) {
+          if (block.type === "text" && block.text.trim() !== "") {
+            sinceHumanSpoke.push(block.text);
+            thisTurn.push(block.text);
+          } else if (block.type === "tool_use" && block.name === ASK_TOOL) {
+            askedThroughTool.add(block.id);
+          }
+        }
+        return;
+      }
+      if (message.type === "user") {
+        if (message.parent_tool_use_id !== null || typeof message.message.content === "string") {
+          return;
+        }
+        for (const block of message.message.content) {
+          if (block.type !== "tool_result" || !askedThroughTool.delete(block.tool_use_id)) continue;
+          sinceHumanSpoke = [];
+        }
+      }
+    },
+    end(report) {
+      const namesHandOver = [...thisTurn, report].some((text) => text.includes(BUILD_COMMAND));
+      thisTurn = [];
+      return {
+        waitingOnTheHuman: inFlight === 0 && toolQuestionsWaiting === 0 && !namesHandOver,
+        prose: sinceHumanSpoke.join("\n\n"),
+      };
+    },
+    humanSpoke() {
+      sinceHumanSpoke = [];
+    },
+    backgroundTasks() {
+      return { ...events };
+    },
   };
 }
 

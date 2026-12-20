@@ -17,6 +17,7 @@
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  askedInTextClause,
   formatDuration,
   tokenDetail,
   UNKNOWN_STAMP,
@@ -242,7 +243,15 @@ export function renderTrace(trace: Trace): string {
     ),
   );
   out.push(row("dispatches", String(trace.counts.dispatches)));
-  out.push(row("question rounds", String(trace.counts.questionRounds)));
+  // How many were asked in text only where any were, so a trace with none keeps its bytes
+  // (a-question-round-may-be-plain-text ticket 01).
+  out.push(
+    row(
+      "question rounds",
+      `${trace.counts.questionRounds}` +
+        askedInTextClause(trace.counts.questionRounds, trace.counts.textRounds),
+    ),
+  );
   out.push(
     row(
       "review tool calls",

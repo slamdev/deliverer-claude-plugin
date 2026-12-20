@@ -26,9 +26,16 @@
  */
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { attributionOf, readDispatchRecords, readRecordFile } from "./records.ts";
+import {
+  attributionOf,
+  readDispatchRecords,
+  readRecordFile,
+  type DispatchRecord,
+  type RecordFile,
+} from "./records.ts";
 import { synthesisModel } from "./judge.ts";
 import { namedModel } from "./model-env.ts";
+import { runBoundsOf, type RunBounds } from "./run-facts.ts";
 import {
   buildTrace,
   formatDuration,
@@ -42,6 +49,20 @@ import { stageTrace, type StagedTrace } from "./trace-file.ts";
 /** The host names the plugin's persistent directory here, and nothing else may. */
 export const DATA_DIRECTORY_ENV = "CLAUDE_PLUGIN_DATA";
 
+/**
+ * What a trace was distilled from, handed on with it so the **debrief**'s facts are read off the
+ * same read (a-question-round-may-be-plain-text review).
+ *
+ * The record as it stood when it was read, its dispatches' own records, and the run's bounds as
+ * `runBoundsOf` settled them on that record. The trace already took its question rounds asked in
+ * text from those bounds, so facts built off anything else could disagree with it about the run.
+ */
+export interface DistilledFrom {
+  readonly record: RecordFile;
+  readonly dispatchRecords: readonly DispatchRecord[];
+  readonly bounds: RunBounds;
+}
+
 export type Distillation =
   /**
    * A run was found and its trace is on disk under a staging name, for the caller to place beside
@@ -52,9 +73,19 @@ export type Distillation =
    * during judging leaves the previous consistent pair rather than a fresh trace beside a stale
    * debrief. A caller with no debrief to write — this file's own command — places it at once.
    */
-  | { readonly kind: "traced"; readonly trace: Trace; readonly staged: StagedTrace }
+  | {
+      readonly kind: "traced";
+      readonly trace: Trace;
+      readonly staged: StagedTrace;
+      readonly from: DistilledFrom;
+    }
   /** a run was found and `writeWhen` said not yet, so nothing was put on disk */
-  | { readonly kind: "held"; readonly trace: Trace; readonly reason: string }
+  | {
+      readonly kind: "held";
+      readonly trace: Trace;
+      readonly reason: string;
+      readonly from: DistilledFrom;
+    }
   /** the record was read and holds no deliverer run — an answer, not a failure */
   | { readonly kind: "no-run"; readonly reason: string }
   /** nothing could be distilled: the record, or where to put the trace, is not there */
@@ -115,6 +146,15 @@ export async function distil(options: DistilOptions): Promise<Distillation> {
     };
   }
 
+  // Settled once, here, and handed on with the trace: a turn end is only a question round inside a
+  // refinement's own extent, which a trace on its own does not know, and the facts read the same
+  // bounds rather than settling them a second time (a-question-round-may-be-plain-text ticket 01,
+  // and its review).
+  const from: DistilledFrom = {
+    record,
+    dispatchRecords: dispatched.records,
+    bounds: runBoundsOf(record.entries),
+  };
   const trace = buildTrace({
     record,
     dispatchRecords: dispatched.records,
@@ -122,18 +162,20 @@ export async function distil(options: DistilOptions): Promise<Distillation> {
     // Sized to the window of the synthesis that reads it, whether or not one will: a replay with
     // nothing judging writes the trace the live observer would (rounds-run-in-session review).
     budgetChars: traceBudgetFor(namedModel(synthesisModel())),
+    textRounds: from.bounds.textRounds,
   });
   if (options.writeWhen !== undefined && !options.writeWhen(trace)) {
     return {
       kind: "held",
       trace,
       reason: `the caller held this trace back rather than writing it under "${trace.slug}"`,
+      from,
     };
   }
   // Staged rather than written into place, and the caller decides when the pair exists (ticket 04;
   // D9). The gate above still runs first: a trace held back leaves nothing on disk at all, not even
   // a staged one.
-  return { kind: "traced", trace, staged: await stageTrace(options.dataDirectory, trace) };
+  return { kind: "traced", trace, staged: await stageTrace(options.dataDirectory, trace), from };
 }
 
 /**

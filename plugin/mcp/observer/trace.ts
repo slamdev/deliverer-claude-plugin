@@ -303,12 +303,34 @@ export interface TraceForkedSkill {
   readonly spend: Pricing;
 }
 
+/**
+ * One **question round** a refinement asked in text: a turn of its own that ended with nothing in
+ * flight, nothing unanswered and no word of `/deliverer:build`, and the turn the human typed after
+ * it (a-question-round-may-be-plain-text ticket 01; the spec's **The rule both readers apply**).
+ *
+ * **Positions and timestamps, and nothing the turn said.** The run's prose is already on its own
+ * line, so a question round carries where it sits and never what it asked (ADR-0018). Found by
+ * `./run-facts.ts`'s `runBoundsOf`, which is where the extent it has to lie inside is settled, and
+ * handed to `buildTrace` so the trace and the debrief count off the one reading.
+ */
+export interface TraceTextRound {
+  /** the turn's last entry — the run's own, and the act a **waiting** run is waiting after */
+  readonly askedIndex: number;
+  readonly askedAt: string | undefined;
+  /** the turn the human typed next, or `undefined` while nobody has */
+  readonly answerIndex: number | undefined;
+  readonly answeredAt: string | undefined;
+}
+
 export interface TraceCounts {
   readonly entries: number;
   readonly ownEntries: number;
   readonly dispatchEntries: number;
   readonly dispatches: number;
+  /** every question round, whichever way it was asked */
   readonly questionRounds: number;
+  /** how many of `questionRounds` were asked in text (a-question-round-may-be-plain-text) */
+  readonly textRounds: number;
   readonly reviewPolls: number;
   readonly taskUpdates: number;
   /** tool calls in the run's own record */
@@ -439,6 +461,53 @@ export interface DistilInput {
   readonly losses: readonly string[];
   /** the whole trace's budget in characters, which `traceBudgetFor` sizes to its synthesis */
   readonly budgetChars: number;
+  /**
+   * The question rounds the run asked in text, as positions in `record` — read off the extent by
+   * `./run-facts.ts`'s `runBoundsOf`, because a turn end is only a question round inside a
+   * refinement's own extent and this module knows no extent (a-question-round-may-be-plain-text
+   * ticket 01).
+   */
+  readonly textRounds: readonly TraceTextRound[];
+}
+
+/**
+ * Where each question round asked in text sits, by the position of the turn that asked it and by
+ * the position of the answer typed to it.
+ *
+ * **The one lookup the trace and the human-time figures read those rounds through**
+ * (a-question-round-may-be-plain-text review), so the line the trace prints and the figure the
+ * debrief counts are found the same way. `offset` is where the caller's own list starts in the
+ * session's record: `buildTrace` walks the whole record and passes none, the facts walk the run's
+ * window and pass where it starts.
+ */
+export function textRoundsAt(
+  rounds: readonly TraceTextRound[],
+  offset = 0,
+): {
+  readonly asked: ReadonlyMap<number, TraceTextRound>;
+  readonly answered: ReadonlyMap<number, TraceTextRound>;
+} {
+  const asked = new Map<number, TraceTextRound>();
+  const answered = new Map<number, TraceTextRound>();
+  for (const round of rounds) {
+    asked.set(round.askedIndex - offset, round);
+    if (round.answerIndex !== undefined) answered.set(round.answerIndex - offset, round);
+  }
+  return { asked, answered };
+}
+
+/**
+ * How many of a run's question rounds were asked in text, as the clause that follows their count:
+ * `, 2 of them asked in text`, `, all asked in text`, and nothing at all where none were.
+ *
+ * **One wording for the trace's header, the debrief's line and the judge's prompt**
+ * (a-question-round-may-be-plain-text review), which all say the same thing. Nothing where none
+ * were asked in text, so a run asked wholly through the tool reads exactly as it always did.
+ */
+export function askedInTextClause(questionRounds: number, textRounds: number): string {
+  if (textRounds === 0) return "";
+  if (textRounds < questionRounds) return `, ${textRounds} of them asked in text`;
+  return questionRounds === 1 ? ", asked in text" : ", all asked in text";
 }
 
 /**
@@ -559,13 +628,18 @@ export function buildTrace(input: DistilInput): Trace {
   const dispatches: TraceDispatch[] = [];
   const lines: TraceLine[] = [];
   let questionRounds = 0;
+  let textRounds = 0;
   let reviewPolls = 0;
   let taskUpdates = 0;
   let toolCalls = 0;
   let slug: string | undefined;
   let lastSlug: string | undefined;
+  // A question round asked in text is numbered with the rest, in the order it was asked, and its
+  // answer is the turn the human typed after it (a-question-round-may-be-plain-text ticket 01).
+  const inText = textRoundsAt(input.textRounds);
+  const ordinals = new Map<TraceTextRound, number>();
 
-  for (const entry of own) {
+  for (const [index, entry] of own.entries()) {
     const at = stringField(entry, "timestamp");
     const type = stringField(entry, "type");
 
@@ -703,10 +777,40 @@ export function buildTrace(input: DistilInput): Trace {
           dispatch: undefined,
         });
       }
+      // **A question round asked in text is a question line of its own, after the turn that asked
+      // it** (a-question-round-may-be-plain-text ticket 01). It carries no excerpt: what it asked is
+      // the run's prose, already on the line above, and a second copy is a second thing to leak.
+      const asked = inText.asked.get(index);
+      if (asked !== undefined) {
+        questionRounds += 1;
+        textRounds += 1;
+        ordinals.set(asked, questionRounds);
+        lines.push({
+          at,
+          kind: "question",
+          label: `round ${questionRounds}`,
+          detail: "asked in text",
+          excerpt: "",
+          dispatch: undefined,
+        });
+      }
       continue;
     }
 
     if (type === "user") {
+      // Its answer is the human's own line below, so this one carries the wait and no excerpt.
+      const answering = inText.answered.get(index);
+      const ordinal = answering === undefined ? undefined : ordinals.get(answering);
+      if (answering !== undefined && ordinal !== undefined) {
+        lines.push({
+          at,
+          kind: "answered",
+          label: `round ${ordinal}`,
+          detail: `waited on the human for ${formatDuration(elapsed(answering.askedAt, at))}`,
+          excerpt: "",
+          dispatch: undefined,
+        });
+      }
       for (const block of contentBlocks(objectField(entry, "message"))) {
         const toolUseId = stringField(block, "tool_use_id");
         if (toolUseId !== undefined) {
@@ -812,6 +916,7 @@ export function buildTrace(input: DistilInput): Trace {
       dispatchEntries: dispatchEntryCount,
       dispatches: dispatches.length,
       questionRounds,
+      textRounds,
       reviewPolls:
         reviewPolls + dispatches.reduce((total, it) => total + linesOfKind(it, "poll"), 0),
       taskUpdates,
@@ -1048,11 +1153,25 @@ export function dispatchLines(
   return { lines, lastSaid };
 }
 
+/**
+ * Whether the entry carrying an `Agent` call's tool result says the dispatch went to the background,
+ * so its finish is a `<task-notification>` and not this result.
+ *
+ * Exported for `./run-facts.ts`, whose reading of a question round asked in text has to know which
+ * dispatches are still in flight at a turn's end (a-question-round-may-be-plain-text ticket 01). One
+ * definition, so a dispatch the trace calls background is the one that reading waits on.
+ */
+export function launchedInBackground(resultEntry: JsonObject | undefined): boolean {
+  const outcome = asObject(resultEntry?.["toolUseResult"]);
+  return (
+    stringField(outcome, "status") === "async_launched" || field(outcome ?? {}, "isAsync") === true
+  );
+}
+
 function buildDispatch(input: DispatchInput): TraceDispatch {
   const outcome = asObject(input.result?.entry["toolUseResult"]);
   const sidecar = input.record?.sidecar;
-  const status = stringField(outcome, "status");
-  const background = status === "async_launched" || field(outcome ?? {}, "isAsync") === true;
+  const background = launchedInBackground(input.result?.entry);
   const notificationAt = stringField(input.notification, "timestamp");
   const resultAt = stringField(input.result?.entry, "timestamp");
   // A background dispatch's tool result lands in milliseconds and says nothing about the work; its
@@ -1134,7 +1253,7 @@ function buildDispatch(input: DispatchInput): TraceDispatch {
     status: background
       ? (statusOfNotification(input.notification) ??
         "launched in the background, with no completion recorded in this record")
-      : status,
+      : stringField(outcome, "status"),
     // A background dispatch's own tool result says nothing about the work, so its finish is the
     // notification and never the result (run-observation ticket 06).
     finished: background ? input.notification !== undefined : input.result !== undefined,

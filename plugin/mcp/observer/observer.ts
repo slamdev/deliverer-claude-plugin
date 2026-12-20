@@ -125,7 +125,9 @@ const REFRESH_THROTTLE_MS = bound("DELIVERER_OBSERVER_REFRESH_MS", 15_000);
  * resuming could not have un-finalised anything. The measured refinement's human thought for 1h56m,
  * the observer finalised at half an hour, watched `AFTER_FINALISE_MS` and exited an hour before they
  * came back; no hook fires for the whole of a wait, so there was no process left to reverse it.
- * `WAITING_CEILING_MS` below is what a killed terminal is caught by instead.
+ * `WAITING_CEILING_MS` below is what a killed terminal is caught by instead. A refinement's question
+ * asked in text is the same wait (a-question-round-may-be-plain-text ticket 01), read off the same
+ * `waitingSince`.
  */
 const IDLE_FINALISE_MS = bound("DELIVERER_OBSERVER_IDLE_MS", 30 * 60_000);
 
@@ -398,6 +400,13 @@ export async function observeRun(options: ObserveOptions): Promise<ObserveOutcom
     // killed terminal, and it is measured from the question's own timestamp rather than from this
     // loop's start, so a watcher that began mid-wait inherits the same deadline.
     //
+    // **A refinement's question asked in text is the same wait** (a-question-round-may-be-plain-text
+    // ticket 01): `waitingSince` carries the timestamp of the turn that asked it, so everything
+    // below reads it exactly as it reads a pending tool question. Unlike a question round asked
+    // through the tool, it is a real turn boundary — the `Stop` hook fires as it goes out and the
+    // typed answer is a prompt — and the stop finalises nothing and announces nothing because
+    // nothing here has finalised.
+    //
     // **`lastFacts` and not `written`, and that distinction is the whole of whether any of this
     // fires.** The `writeWhen` gate in `read()` holds a run that has not named its **epic** yet off
     // disk, so on a refinement the readings taken through the entire grilling phase are held — the
@@ -432,8 +441,18 @@ export async function observeRun(options: ObserveOptions): Promise<ObserveOutcom
     // says the run finished, so what is left to wait for is that it stays that way. `lastFacts` for
     // the reason the wait above uses it, and fresh for the same reason — the settling tick reads the
     // records one tick after they stop growing, so this is never weighed on a stale `finished`.
+    //
+    // **Never while the run is waiting** (a-question-round-may-be-plain-text ticket 01). A pending
+    // `AskUserQuestion` never met it — a run whose last act is a tool call does not close with
+    // prose, so it never reads `finished` — but a question asked in text is prose, and a refinement
+    // whose stages all read completed can still be asking one: the question round that closes a
+    // report's forks, say. Walked on a refinement cut to end on such a turn, this finalised and
+    // announced the debrief at the settle bound with the facts saying the run was waiting. A wait
+    // that runs out is `waitedOut` above.
     const settled =
-      lastFacts?.ending.kind === "finished" && now - lastActivityAt >= SETTLE_FINALISE_MS;
+      !waiting &&
+      lastFacts?.ending.kind === "finished" &&
+      now - lastActivityAt >= SETTLE_FINALISE_MS;
     const finalising = signalled || idle || waitedOut || settled;
     const throttleExpired = now - lastRefreshAt >= REFRESH_THROTTLE_MS;
     const due =

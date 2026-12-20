@@ -44,7 +44,14 @@ import {
 import { installPluginUnderTest, REVIEW_OPTIONS } from "./install.ts";
 import { createResponder, type ResponderRecord } from "./responder.ts";
 import { createRunDirectory, type RunDirectory } from "./run-directory.ts";
-import { driveRun, readSessionRecords, type RunOutcome, type SessionRecords } from "./run.ts";
+import {
+  BUILD_COMMAND,
+  driveRun,
+  readSessionRecords,
+  type BackgroundTaskEvents,
+  type RunOutcome,
+  type SessionRecords,
+} from "./run.ts";
 import { stageWorkingTree } from "./staged-copy.ts";
 import {
   createThrowawayRepoWithoutEpic,
@@ -157,14 +164,12 @@ export function refineRun(fixtureName: string): RefineRunBuilder {
           command: `/deliverer:${TEST_NAME} ${fixture.idea}`,
           ceilings,
           canUseTool: responder.canUseTool,
+          answerTextRound: responder.answerTextRound,
           spentElsewhere: () => responder.record().costUsd,
-          progress: () => {
-            const answered = responder.record();
-            return `${answered.rounds} rounds of questions, ${answered.answers.length} answered`;
-          },
+          progress: () => `${describeRounds(responder.record())} answered`,
           // Stage 6 names the call that delivers the epic, which is a refinement's own last word.
           // The grace period in `./run.ts` is what covers a report that words it differently.
-          finished: (report) => report.includes("/deliverer:build"),
+          finished: (report) => report.includes(BUILD_COMMAND),
         });
       } finally {
         collected = await collectBriefs(runDirectory, startedAt);
@@ -188,9 +193,15 @@ export function refineRun(fixtureName: string): RefineRunBuilder {
       };
       t.diagnostic(
         `the run took ${minutes(run.durationMs)} and cost $${run.costUsd.toFixed(2)}, reported ` +
-          `${run.resultsSeen} times as its dispatches came back, with ${answered.rounds} ` +
-          `rounds of questions (${answered.answers.length} in all) answered for ` +
-          `$${answered.costUsd.toFixed(2)}`,
+          `${run.resultsSeen} times as its dispatches came back; ` +
+          describeBackgroundTasks(run.backgroundTasks),
+      );
+      // Which path a paid run actually proved is the question this line answers: a run may ask
+      // through the tool, in text, or both (a-question-round-may-be-plain-text).
+      t.diagnostic(
+        `the responder answered ${describeRounds(answered)} for ` +
+          `$${answered.costUsd.toFixed(2)}, and read ${answered.nothingAsked} turn ends that ` +
+          `asked nothing`,
       );
 
       holdSpendCeiling(
@@ -289,6 +300,33 @@ function slugOfBrief(collected: readonly string[]): string | null {
   if (only === undefined) return null;
   const name = only.slice(only.lastIndexOf("/") + 1);
   return /^(?:\d+-)?(.+)-brief\.md$/.exec(name)?.[1] ?? null;
+}
+
+/**
+ * The question rounds, by the way each reached the seat. A question round asked in text is one
+ * answer, since the questions inside it are counted by nobody.
+ */
+function describeRounds(record: ResponderRecord): string {
+  const throughTool = record.answers.filter((answer) => answer.asked === "tool").length;
+  return (
+    `${record.rounds} question rounds (${record.toolRounds} through the tool, carrying ` +
+    `${throughTool} questions in all, and ${record.textRounds} asked in text)`
+  );
+}
+
+/**
+ * What the stream told the driver of background work (a-question-round-may-be-plain-text review).
+ *
+ * The evidence that the text path's in-flight reading was live on a paid run: no
+ * `background_tasks_changed` beside started and notified tasks means it read every turn end as
+ * having nothing in flight.
+ */
+function describeBackgroundTasks(events: BackgroundTaskEvents): string {
+  return (
+    `its stream delivered ${events.changed} background_tasks_changed events (at most ` +
+    `${events.mostInFlight} dispatches in flight at once), ${events.started} task_started and ` +
+    `${events.notified} task_notification`
+  );
 }
 
 function describeChangeRequest(changeRequest: ChangeRequestSummary): string {
