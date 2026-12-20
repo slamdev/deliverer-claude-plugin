@@ -154,7 +154,7 @@ export interface LifecycleDeps {
   store: ReviewStore;
   effort: string | null;
   model: string | null;
-  /** the required environment file's variables, layered over the server's own environment */
+  /** the environment file's variables, layered over the server's own environment */
   claudeEnv: Record<string, string>;
   /**
    * the ABSOLUTE deadline every review is bounded by, in seconds — the outer of the two bounds.

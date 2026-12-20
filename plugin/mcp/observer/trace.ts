@@ -34,8 +34,10 @@
 import {
   addTokens,
   arrayField,
+  asArray,
   asObject,
   attributionOf,
+  bareAgentName,
   numberField,
   objectField,
   requestUsage,
@@ -70,12 +72,48 @@ import { pricingOf, type Pricing } from "./rates.ts";
  * holds it in (D9). A quarter, because the synthesis reads the trace, the skill's own installed
  * text and every **dispatch note** together.
  *
+ * **It is the budget for a synthesis on a `[1m]` model, and only for one** (rounds-run-in-session
+ * review). The synthesis's model is the owner's `code_review_model`, and `./judge.ts`'s
+ * `synthesisModel` says which form of it is asked for; a model asked for without that suffix has a
+ * window a fifth the size, and this budget alone is past it. `traceBudgetFor` below picks.
+ *
  * The floor matters more than the ceiling, and it is where this stops being a bound. A run with
  * enough entries to reach it gets a trace that grows with its entry count — at 40 characters an
  * entry, a run four times the largest measured here would come to about 1.7 MB. That is the honest
  * failure: the alternative is dropping entries, which is the one thing D6 forbids.
  */
 export const TRACE_BUDGET_CHARS = 600_000;
+
+/**
+ * The budget for a synthesis on a model asked for WITHOUT the `[1m]` suffix — a bare alias's
+ * window, or a model nothing here can size (rounds-run-in-session review).
+ *
+ * **Not a quarter of that window, because what sits beside the trace does not shrink with it.**
+ * The notes are capped at `./notes.ts`'s `NOTE_OUTPUT_CHARS` each, the skill and agent files the
+ * synthesis opens are the plugin's own size, and the answer and its reasoning are the model's; none
+ * of those is smaller for a smaller window. 240,000 characters is roughly 100,000 tokens at the 2.4
+ * bytes to the token this content was measured at — half a 200,000-token window, which leaves the
+ * other half for those, the same figure and the same arithmetic as a note's own slice.
+ *
+ * **What it cannot do is make a large delivery fit**, and the floor above is why. Measured on nine
+ * runs on the machine this was written on: every refinement (about 2,000 entries) lands at or near
+ * this budget, and every `deliverer:build` (3,500 to 9,700 entries) is at the floor already at the
+ * long-context budget — 0.57 to 1.2 MB — so a smaller budget changes nothing about it. A delivery
+ * judged on a bare window is refused for want of room, which `./judge.ts` reports, and that is why
+ * the synthesis asks for the long-context form of the two aliases that have one.
+ */
+export const BARE_WINDOW_TRACE_BUDGET_CHARS = 240_000;
+
+/**
+ * Which budget a trace is distilled at, from the model the synthesis that reads it asks for —
+ * `undefined` where it names none and the provider's own default serves it, whose window nothing
+ * here knows, so it is given the smaller one.
+ */
+export function traceBudgetFor(synthesisModel: string | undefined): number {
+  return synthesisModel !== undefined && /\[1m\]$/i.test(synthesisModel.trim())
+    ? TRACE_BUDGET_CHARS
+    : BARE_WINDOW_TRACE_BUDGET_CHARS;
+}
 
 /**
  * What a traced line costs before its excerpt: the timestamp, the kind, the label, the turn and —
@@ -89,9 +127,9 @@ export const LINE_OVERHEAD_CHARS = 80;
 export const EXCERPT_CAP_MAX = 800;
 export const EXCERPT_CAP_MIN = 40;
 
-export function excerptCapFor(entryCount: number): number {
+export function excerptCapFor(entryCount: number, budgetChars: number): number {
   if (entryCount <= 0) return EXCERPT_CAP_MAX;
-  const share = Math.floor(TRACE_BUDGET_CHARS / entryCount) - LINE_OVERHEAD_CHARS;
+  const share = Math.floor(budgetChars / entryCount) - LINE_OVERHEAD_CHARS;
   return Math.min(EXCERPT_CAP_MAX, Math.max(EXCERPT_CAP_MIN, share));
 }
 
@@ -226,6 +264,45 @@ export interface TraceDispatch {
   readonly lastEntryAt: string | undefined;
 }
 
+/**
+ * One **forked skill**'s record: work a dispatch did through a skill that ran as an agent of its
+ * own beneath it (rounds-run-in-session ticket 04).
+ *
+ * **Not a dispatch, and never counted as one.** No `Agent` call in the run's own record starts it,
+ * so it has no ordinal of its own, no **dispatch note** and no slice of the run in order. It is
+ * the platform's `code-review` in every run measured, which is what an **in-session review** is:
+ * `./run-facts.ts` reads one beneath a `code-reviewer` dispatch as that dispatch's **round**.
+ *
+ * **Its record is read for its tokens and its timestamps, and for nothing else** (ADR-0018). What
+ * the forked skill itself says is the review — prose about somebody else's change request, and
+ * every finding in it — so no line, excerpt or report of it is kept here, and the trace's own file
+ * prints this as figures alone.
+ */
+export interface TraceForkedSkill {
+  readonly agentId: string;
+  /** the skill the host's marker names, or `REVIEW_FORK` where its parent link alone named it */
+  readonly skillName: string;
+  /** the agent the forked skill's sidecar names as its parent, as written */
+  readonly parentAgentId: string | undefined;
+  /** the ordinal of the dispatch that agent is, or `undefined` where none of this record's is */
+  readonly parentOrdinal: number | undefined;
+  /**
+   * the forked skill's own model, off its sidecar, which is the dispatch's — or, where the sidecar
+   * names none, the model its own requests were served by (the paid build run of 2026-12-20: the
+   * review fork's sidecar carried no `model`, and its assistant entries said `claude-sonnet-5-5`)
+   */
+  readonly model: string | undefined;
+  readonly finished: boolean | undefined;
+  readonly recordPath: string;
+  readonly entryCount: number;
+  readonly startedAt: string | undefined;
+  readonly endedAt: string | undefined;
+  readonly durationMs: number | undefined;
+  readonly tokens: TokenTotals;
+  /** its tokens priced at `./rates.ts`'s rates — an estimate, as the run's own spend is */
+  readonly spend: Pricing;
+}
+
 export interface TraceCounts {
   readonly entries: number;
   readonly ownEntries: number;
@@ -289,6 +366,8 @@ export interface Trace {
   readonly losses: readonly string[];
   readonly lines: readonly TraceLine[];
   readonly dispatches: readonly TraceDispatch[];
+  /** every forked skill's record beside the run's, in file-name order; empty where none ran */
+  readonly forkedSkills: readonly TraceForkedSkill[];
 }
 
 /* ──────────────────────────────────── building the trace ──────────────────────────────────── */
@@ -358,6 +437,8 @@ export interface DistilInput {
   readonly dispatchRecords: readonly DispatchRecord[];
   /** losses the reader already knows about, carried into the trace's own header */
   readonly losses: readonly string[];
+  /** the whole trace's budget in characters, which `traceBudgetFor` sizes to its synthesis */
+  readonly budgetChars: number;
 }
 
 /**
@@ -390,7 +471,14 @@ export function buildTrace(input: DistilInput): Trace {
     (total, record) => total + record.file.entries.length,
     0,
   );
-  const cap = excerptCapFor(own.length + dispatchEntryCount);
+  // A forked skill's entries are never traced as lines (`forkedSkillsOf`), so they take no share of
+  // the budget the excerpt cap divides among the lines that are — and a run with no forked skill
+  // divides it as before.
+  const forkedSkillEntryCount = input.dispatchRecords
+    .filter((record) => record.forkedSkill !== undefined)
+    .reduce((total, record) => total + record.file.entries.length, 0);
+  const traced = own.length + dispatchEntryCount - forkedSkillEntryCount;
+  const cap = excerptCapFor(traced, input.budgetChars);
   const elision: Elision = { chars: 0 };
   const losses = [...input.losses];
   if (input.record.unreadableLines.length > 0) {
@@ -652,6 +740,9 @@ export function buildTrace(input: DistilInput): Trace {
 
   for (const record of input.dispatchRecords) {
     if (attached.has(record)) continue;
+    // A forked skill's record is work inside a dispatch rather than a dispatch nothing claims, so
+    // it is placed beneath its parent below instead of traced here as unplaced (ticket 04).
+    if (record.forkedSkill !== undefined) continue;
     // A dispatch record nothing in the run's own record claims. Traced anyway, at the end, because
     // dropping it would lose a whole stage — and said, because an unclaimed record means either the
     // link moved or the run started an agent this trace cannot place.
@@ -683,10 +774,11 @@ export function buildTrace(input: DistilInput): Trace {
     });
   }
 
+  const forkedSkills = forkedSkillsOf(input.dispatchRecords, dispatches, losses);
   const ownTokens = totalTokens(requestUsage(own).values());
-  const tokens = dispatches.reduce(
-    (total, dispatch) => addTokens(total, dispatch.tokens),
-    ownTokens,
+  const tokens = forkedSkills.reduce(
+    (total, forked) => addTokens(total, forked.tokens),
+    dispatches.reduce((total, dispatch) => addTokens(total, dispatch.tokens), ownTokens),
   );
   const stamps = own.map((entry) => stringField(entry, "timestamp")).filter(isString);
   const startedAt = stamps[0];
@@ -737,7 +829,64 @@ export function buildTrace(input: DistilInput): Trace {
     losses,
     lines,
     dispatches,
+    forkedSkills,
   };
+}
+
+/**
+ * Every forked skill's record, placed beneath the dispatch its sidecar names (ticket 04).
+ *
+ * Read for usage and timestamps alone: `requestUsage` and the entries' own `timestamp` fields are
+ * the whole of what is taken from a forked skill's record, so nothing it said can reach a line
+ * (ADR-0018). A forked skill naming no dispatch of this record is still counted in the trace's
+ * tokens — its tokens were spent in this session — and said, because a round can only be read off a
+ * forked skill that is placed.
+ */
+function forkedSkillsOf(
+  records: readonly DispatchRecord[],
+  dispatches: readonly TraceDispatch[],
+  losses: string[],
+): readonly TraceForkedSkill[] {
+  const byAgent = new Map<string, TraceDispatch>();
+  for (const dispatch of dispatches) {
+    if (dispatch.agentId !== undefined) byAgent.set(dispatch.agentId, dispatch);
+  }
+  const forkedSkills: TraceForkedSkill[] = [];
+  for (const record of records) {
+    const skillName = record.forkedSkill;
+    if (skillName === undefined) continue;
+    const parentAgentId = record.sidecar?.parentAgentId;
+    const parent = parentAgentId === undefined ? undefined : byAgent.get(parentAgentId);
+    const entries = record.file.entries;
+    const usages = requestUsage(entries);
+    const stamps = entries
+      .map((entry) => stringField(entry, "timestamp"))
+      .filter(isString)
+      .sort();
+    if (parent === undefined) {
+      losses.push(
+        `the forked \`${skillName}\` record ${record.agentId} names no dispatch of this record ` +
+          `as its parent, so its tokens are in the whole run's figure and it is read as no round`,
+      );
+    }
+    forkedSkills.push({
+      agentId: record.agentId,
+      skillName,
+      parentAgentId,
+      parentOrdinal: parent?.ordinal,
+      model:
+        record.sidecar?.model ?? [...usages.values()].map((it) => it.model).find(isString),
+      finished: record.sidecar?.finished,
+      recordPath: record.file.path,
+      entryCount: entries.length,
+      startedAt: stamps[0],
+      endedAt: stamps.at(-1),
+      durationMs: elapsed(stamps[0], stamps.at(-1)),
+      tokens: totalTokens(usages.values()),
+      spend: pricingOf(usages.values()),
+    });
+  }
+  return forkedSkills;
 }
 
 function linesOfKind(dispatch: TraceDispatch, kind: TraceKind): number {
@@ -940,13 +1089,20 @@ function buildDispatch(input: DispatchInput): TraceDispatch {
   // names the `Agent` call, and that is its first return rather than a continue's.
   const returned = [...(agentId === undefined ? [] : (input.notifiedByAgent.get(agentId) ?? []))];
   const continuesReturned = returned.filter((id) => id !== input.toolUseId).length;
+  const agentType =
+    sidecar?.agentType ??
+    stringField(input.toolInput, "subagent_type") ??
+    stringField(outcome, "agentType") ??
+    "unknown-agent";
+  const reported =
+    input.result === undefined || background ? lastSaid : input.result.block["content"];
+  // An in-session review's report carries the review's own text as its body, so only its header
+  // is kept, for the trace's excerpt and a note's reading alike (ADR-0018).
+  const header =
+    bareAgentName(agentType) === "code-reviewer" ? inSessionReviewHeader(reported) : undefined;
   return {
     ordinal: input.ordinal,
-    agentType:
-      sidecar?.agentType ??
-      stringField(input.toolInput, "subagent_type") ??
-      stringField(outcome, "agentType") ??
-      "unknown-agent",
+    agentType,
     description:
       sidecar?.description ??
       stringField(input.toolInput, "description") ??
@@ -996,9 +1152,11 @@ function buildDispatch(input: DispatchInput): TraceDispatch {
     // A BACKGROUND dispatch's tool result is the host's own launch notice and not a report at all,
     // so its report is read off its record like a dispatch that never returned one.
     report:
-      input.result === undefined || background
-        ? lastProseIn(lines)
-        : excerpt(input.result.block["content"], input.cap, input.elision),
+      header !== undefined
+        ? excerpt(header, input.cap, input.elision)
+        : input.result === undefined || background
+          ? lastProseIn(lines)
+          : excerpt(input.result.block["content"], input.cap, input.elision),
     // Uncapped, and NOT counted as an elision: nothing was taken off it, and a figure about this
     // field would be a figure about a note's reading rather than about the trace. A dispatch with no
     // result of its own hands over the last thing it said, kept whole as the loop above went past it
@@ -1006,12 +1164,64 @@ function buildDispatch(input: DispatchInput): TraceDispatch {
     // note a report with an elision marker inside it while telling the note it was whole
     // (run-observation ticket 06).
     reportInFull:
-      input.result === undefined || background ? lastSaid : collapse(input.result.block["content"]),
+      header ??
+      (input.result === undefined || background
+        ? lastSaid
+        : collapse(input.result.block["content"])),
     lines,
     continues,
     continuesReturned,
     lastEntryAt,
   };
+}
+
+/**
+ * The four header lines of a `code-reviewer` report, as `plugin/agents/code-reviewer.md` lists
+ * them, each with the only shape of value it may carry — so a match can hold an id or a word and
+ * never a sentence of the body after it, whether the report arrives with its newlines or collapsed
+ * to one line as a dispatch's last words are. The markdown a model may wrap a key in is tolerated.
+ */
+const REVIEW_HEADER: readonly (readonly [string, RegExp])[] = [
+  ["route", /(?:^|\s)[`*_]*route[`*_]*:[\s`*_]*([\w-]+)/i],
+  ["review_id", /(?:^|\s)[`*_]*review_id[`*_]*:[\s`*_]*([\w.:-]+)/i],
+  [
+    "status",
+    /(?:^|\s)[`*_]*status[`*_]*:[\s`*_]*(completed|failed|cancelled|unknown id|not started)\b/i,
+  ],
+  ["refused ids", /(?:^|\s)[`*_]*refused ids[`*_]*:[\s`*_]*([\w.:-]+(?:,\s*[\w.:-]+)*)/i],
+];
+
+/**
+ * The header of an **in-session review**'s report and nothing else, or `undefined` where the report
+ * is not one (rounds-run-in-session review; the spec's § The observer and ADR-0018).
+ *
+ * **The body is the review itself.** A `completed` in-session round's report carries the review's
+ * text verbatim, which is prose about somebody else's change request and every finding in it, so
+ * neither the trace's excerpt of the report nor a **dispatch note**'s reading of it may hold it.
+ * The header — route, review id, status, refused ids — is the plugin's own account of how the
+ * round ran, and `./run-facts.ts` reads a round's route and status off it. A line in place of the
+ * body says it was withheld, so a note does not read a report it never saw as one that left its
+ * findings out.
+ *
+ * **A delegated round's report is left whole**, as it always was, and a run of delegated rounds
+ * replays byte for byte as it did.
+ */
+function inSessionReviewHeader(reported: unknown): string | undefined {
+  const text =
+    typeof reported === "string"
+      ? reported
+      : (asArray(reported) ?? [])
+          .map((block) => stringField(asObject(block), "text") ?? "")
+          .join("\n");
+  const header = REVIEW_HEADER.flatMap(([key, pattern]) => {
+    const value = pattern.exec(text)?.[1];
+    return value === undefined ? [] : [`${key}: ${value}`];
+  });
+  if (header[0]?.toLowerCase() !== "route: in-session") return undefined;
+  return (
+    `${header.join("\n")}\n` +
+    `(the report's body — the review's own text — is withheld from the observation: ADR-0018)`
+  );
 }
 
 /**

@@ -139,6 +139,12 @@ export async function readRecordFile(path: string): Promise<RecordFile> {
 /** The plugin's own name, as `plugin/.claude-plugin/plugin.json` declares it. */
 export const PLUGIN_NAME = "deliverer";
 
+/** An agent type with this plugin's `deliverer:` prefix taken off, and any other left as it is. */
+export function bareAgentName(agentType: string): string {
+  const prefix = `${PLUGIN_NAME}:`;
+  return agentType.startsWith(prefix) ? agentType.slice(prefix.length) : agentType;
+}
+
 /** The two skills a **run** can be. Recorded verbatim; a third would be reported, not refused. */
 export const RUN_SKILLS = ["deliverer:refine", "deliverer:build"] as const;
 
@@ -305,12 +311,49 @@ export interface DispatchSidecar {
   readonly description: string | undefined;
   readonly toolUseId: string | undefined;
   readonly spawnDepth: number | undefined;
+  /**
+   * The agent this one was started beneath, where it was not the session's own dispatch — a
+   * forked skill's sidecar names the dispatch that invoked it here, and carries no `toolUseId`
+   * (rounds-run-in-session ticket 04).
+   */
+  readonly parentAgentId: string | undefined;
+  /**
+   * the model the host says the agent ran on — for a forked skill, its dispatch's; absent from the
+   * review fork's sidecar in non-interactive sessions, where `./trace.ts` reads its requests'
+   */
+  readonly model: string | undefined;
+  /**
+   * whether the host says the agent finished; `undefined` where the sidecar does not say, which a
+   * review fork in a non-interactive session never does (the paid build run of 2026-12-20)
+   */
+  readonly finished: boolean | undefined;
 }
 
 export interface DispatchRecord {
   /** the host's own id for the dispatched agent, off the file name */
   readonly agentId: string;
   readonly sidecar: DispatchSidecar | undefined;
+  /**
+   * The skill that left this record as a **forked skill**, where the host marked it one, and
+   * `undefined` for every record a dispatch left (rounds-run-in-session ticket 04).
+   *
+   * A skill that runs forked — the platform's `code-review` is one — writes its own record into
+   * the same `subagents/` directory as the dispatches, with a `<agent>.forked-skill.marker.json`
+   * beside it reading `{"forkedSkill": true, "skillName": …}`. Nothing in the run's own record
+   * calls it with `Agent`, so without this it would be traced as a dispatch nothing claims. It is
+   * not a dispatch: it is work done inside one, and `./trace.ts` places it under the dispatch its
+   * sidecar's `parentAgentId` names. Measured on the prototype's five forked skills, Claude Code
+   * 2.1.348 — a claim like every other shape here.
+   *
+   * **The marker is corroboration, never the requirement.** The paid build run of 2026-12-20 —
+   * Claude Code 2.1.311, the harness's non-interactive SDK sessions — wrote the review's fork with
+   * no marker at all, and a sidecar reading only `{"agentType": "general-purpose", "parentAgentId":
+   * …, "spawnDepth": 2, "requestNonInteractive": true, …}`: no `name`, no `model`, no `finished`.
+   * What it did keep is the parent link, and that is enough on its own: `code-reviewer` is denied
+   * `Agent`, so a record started beneath one can only be the forked `code-review` it invokes.
+   * `readDispatchRecords` names such a record `REVIEW_FORK` where no marker named it first.
+   */
+  readonly forkedSkill: string | undefined;
   readonly file: RecordFile;
 }
 
@@ -346,10 +389,41 @@ export async function readDispatchRecords(recordPath: string): Promise<{
     records.push({
       agentId: name.replace(/^agent-/, "").replace(/\.jsonl$/, ""),
       sidecar: await readSidecar(path.replace(/\.jsonl$/, ".meta.json"), name, losses),
+      forkedSkill: await readForkedSkillMarker(
+        path.replace(/\.jsonl$/, ".forked-skill.marker.json"),
+      ),
       file,
     });
   }
-  return { records, losses };
+  return { records: withReviewForks(records), losses };
+}
+
+/** The skill `code-reviewer` forks, and the only one it can: it is denied `Agent`. */
+export const REVIEW_FORK = "code-review";
+
+/**
+ * Every record started beneath a `code-reviewer` dispatch named the review's fork, marker or not
+ * (the paid build run of 2026-12-20; `DispatchRecord.forkedSkill` has the measurement).
+ *
+ * Read off the parent's own sidecar in this same directory, so the link rests on the host's
+ * `parentAgentId` and the agent type it recorded for that parent — nothing the fork itself said.
+ * A record a marker already named keeps that name, and a record whose parent is anything other
+ * than `code-reviewer` is left exactly as read: no other agent of this plugin forks a skill, so
+ * nothing else is guessed at.
+ */
+function withReviewForks(records: readonly DispatchRecord[]): readonly DispatchRecord[] {
+  const reviewers = new Set(
+    records
+      .filter((it) => bareAgentName(it.sidecar?.agentType ?? "") === "code-reviewer")
+      .map((it) => it.agentId),
+  );
+  return records.map((record) => {
+    const parent = record.sidecar?.parentAgentId;
+    if (record.forkedSkill !== undefined || parent === undefined || !reviewers.has(parent)) {
+      return record;
+    }
+    return { ...record, forkedSkill: REVIEW_FORK };
+  });
 }
 
 async function readSidecar(
@@ -383,5 +457,24 @@ async function readSidecar(
     description: stringField(parsed, "description"),
     toolUseId: stringField(parsed, "toolUseId"),
     spawnDepth: numberField(parsed, "spawnDepth"),
+    parentAgentId: stringField(parsed, "parentAgentId"),
+    model: stringField(parsed, "model"),
+    finished: typeof parsed["finished"] === "boolean" ? parsed["finished"] : undefined,
   };
+}
+
+/**
+ * The skill a forked-skill marker names, or `undefined` where there is no marker, it is not
+ * readable JSON, or it does not say `forkedSkill: true` with a skill name. Silent in every case: a
+ * record with no marker is a dispatch's, which is what every record was before forked skills
+ * existed.
+ */
+async function readForkedSkillMarker(path: string): Promise<string | undefined> {
+  let parsed: JsonObject | undefined;
+  try {
+    parsed = asObject(JSON.parse(await readFile(path, "utf8")));
+  } catch {
+    return undefined;
+  }
+  return parsed?.["forkedSkill"] === true ? stringField(parsed, "skillName") : undefined;
 }

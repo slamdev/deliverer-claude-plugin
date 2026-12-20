@@ -139,6 +139,7 @@ what moved.
 │   │   ├── server/lifecycle.ts            start / poll / cancel, one-in-flight, the deadline
 │   │   ├── server/review-state.ts         the record, the reducer, the published projection
 │   │   ├── server/{agent,scripted}-backend.ts  the real review, and the shipped test double
+│   │   ├── server/posting-instruction.txt  the measured posting text both review routes send, verbatim
 │   │   ├── server/{backend,store,config,env-file}.ts
 │   │   ├── observer/distil.ts             a run's records → its trace; run by hand, CLAUDE_PLUGIN_DATA
 │   │   │                                  required, no host and no model in play
@@ -301,8 +302,10 @@ DELIVERER_CODE_REVIEW_CLAUDE_ENV_FILE=/tmp/review.env \
 ```
 
 That speaks JSON-RPC on stdio, so drive it with an MCP stdio client rather than by typing. Two things to know: the
-environment file is **required even scripted** (its absence is refused at `code_review_start` on purpose — a review with
-no configured identity must never run), and `DELIVERER_REVIEW_SCRIPT` takes JSON
+server needs an environment file **even scripted** — the option is optional for the plugin, because only the delegated
+review reads it, but this server is the delegated review, so without one it refuses every `code_review_start` with a
+reason that names the option and the route; start it once without the variable to see that refusal — and
+`DELIVERER_REVIEW_SCRIPT` takes JSON
 (`{"events":[{"afterMs":10,"kind":"completed",…}]}`) if you need a timeline other than the default happy path, such as a
 failed or cancelled round.
 
@@ -585,7 +588,9 @@ section carries one per agent:
 
 - `the run's own` — the **orchestrator**, which for a refinement is the interview itself;
 - `#<ordinal> <agent>` — one per dispatch, in the order the run made them, named by the agent that ran it;
-- `whole run` — the two together, which is what to check the rest against.
+- `forked skill <skill> under #<ordinal>` — one per forked skill, such as an **in-session review**'s `code-review`,
+  beneath the dispatch that invoked it; no `#` of its own, because it is no dispatch;
+- `whole run` — all of them together, which is what to check the rest against.
 
 Each reads `N req · in … out … cache-write … cache-read …`: `N req` is that agent's model turns, and the four figures
 are its tokens by kind. Counting the `#` rows is also how many dispatches the run made, and to which agents.

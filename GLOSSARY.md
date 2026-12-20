@@ -169,16 +169,25 @@ resolving are two moves, and a comment still owing work gets the first alone. _A
 "reply", bare "resolution"
 
 **Round**:
-One delegated code review of a change request. What it hands back is its **review findings**: posted as comments on the
-change request where the reviewer can post them, and carried by its prose where it cannot. Two completed rounds is the
-bar a change request is flipped ready against, and a round that produced no review is not one of the two. _Avoid_:
-review, pass, iteration
+One code review of a change request, performed as an **in-session review** or a **delegated review**. What it hands
+back is its **review findings**: posted as comments on the change request where the reviewer can post them, and carried
+by its prose where it cannot. Two completed rounds is the bar a change request is flipped ready against, and a round
+that produced no review is not one of the two. _Avoid_: review, pass, iteration
+
+**In-session review**:
+A **round** performed by the platform's own code review inside the run that needs it, as the identity that run already
+holds. The default way a round is performed. _Avoid_: built-in review, skill review, native review
+
+**Delegated review**:
+A **round** performed by a separate agent out of process, as the identity the **environment file** names, and observed
+only by **poll**ing it. Performed only where the owner chose it over an **in-session review**. _Avoid_: MCP review,
+SDK review, server review
 
 **Poll**:
-One call asking after a **round**, and what it reports back. It is the only way a round's progress or its result is ever
-seen, because nothing about a round arrives unsolicited. It may hold a bounded while for the round to move before it
-answers, and what it carries is what is known when it answers and no more, so a figure it says nothing about is one
-nobody has measured yet. _Avoid_: status call, ping, check, progress update
+One call asking after a **delegated review**, and what it reports back. It is the only way a round's progress or its
+result is ever seen, because nothing about a round arrives unsolicited. It may hold a bounded while for the round to
+move before it answers, and what it carries is what is known when it answers and no more, so a figure it says nothing
+about is one nobody has measured yet. _Avoid_: status call, ping, check, progress update
 
 **Transcript**:
 Everything one **round**'s reviewer said as it arrived, in order, and the reason the round ended where it did not
@@ -196,10 +205,12 @@ it. Either half can be known while the other is not. Unknown is the honest answe
 never zero. _Avoid_: cost, usage, price
 
 **Environment file**:
-The file of `KEY=value` assignments the owner names, whose variables are layered over the environment of every model
-call the plugin makes — a **round**'s review as much as an **observer**'s reading. The owner writes it and the plugin
-neither enumerates nor interprets it, so whatever they authenticate with is what those calls run under. _Avoid_:
-credentials file, `.env`, secrets file, identity
+The file of `KEY=value` assignments the owner may name, whose variables are layered over the environment of the model
+calls the plugin makes out of band — a **delegated review** and an **observer**'s reading, and nothing else. An
+**in-session review** never reads it: it runs as the identity the **run** already holds. Naming none is an answer: a
+delegated review is then refused, and an observer runs on the environment it inherited. The owner writes it and the
+plugin neither enumerates nor interprets it, so whatever they authenticate with is what those calls run under.
+_Avoid_: credentials file, `.env`, secrets file, identity
 
 **Gate**:
 Whatever the repository enforces before a commit lands. Work that was asked for is never undone to turn one green; a

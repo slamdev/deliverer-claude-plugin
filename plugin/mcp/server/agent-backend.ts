@@ -10,13 +10,13 @@
  *
  * Three things about it are decisions rather than details, and each one is load-bearing:
  *
- *  - **The prompt form is what decides what gets reviewed.** `/code-review <effort> --comment <url>`
- *    reviews the change request rather than the local tree: a bare ref reviews the working diff and
- *    finds nothing, because the change request's commits are not in that tree. The flag asks for the
- *    findings as inline comments, and on the forge the command was written for it delivers them; on
- *    a forge it was not written for, it was measured to post nothing and say so. So the prompt
- *    carries a posting instruction after the URL as well as the flag — see `POSTING_INSTRUCTION`
- *    below.
+ *  - **The prompt form is what decides what gets reviewed.**
+ *    `/code-review <effort> … --comment <url>` reviews the change request rather than the local
+ *    tree: a bare ref reviews the working diff and finds nothing, because the change request's
+ *    commits are not in that tree. The flag asks for the findings as inline comments, and on the
+ *    forge the command was written for it delivers them; on a forge it was not written for, it was
+ *    measured to post nothing and say so. So the prompt carries a posting instruction after the URL
+ *    as well as the flag — see `POSTING_INSTRUCTION` below.
  *  - **No structured output format.** Measured across three identical prototype runs, setting one
  *    cost roughly 1.7× the money and 1.9× the time to return ZERO findings while still reporting
  *    success — a silent failure with nothing to detect it by. There is also nothing to parse for:
@@ -55,20 +55,25 @@
  * selects, which is why one is portable where a pinned id is not — and an EMPTY model means take
  * that environment's own default instead.
  *
- * The shipped default is `opus[1m]`: that alias with the one-million-context suffix on it, which is
- * what lets a round load an epic-sized diff at all. The SUFFIX carries no portability claim of its
- * own — it was measured on one provider, accepted on the opus and sonnet aliases and refused
- * outright on haiku — so an owner whose provider or account does not offer that window sets the
- * option to a bare alias. Nothing here checks it or strips it: the failure surfaces as a failed
- * round naming the option, which is why the `prompt_too_long` branch below carries that pointer.
+ * The shipped default is the bare `opus` alias, because the in-session route takes an alias only
+ * (ADR-0020). `opus[1m]` — that alias with the one-million-context suffix on it — stays available
+ * on this route, and it is what lets a delegated round load an epic-sized diff at all. The SUFFIX
+ * carries no portability claim of its own — it was measured on one provider, accepted on the opus
+ * and sonnet aliases and refused outright on haiku — so an owner sets it only where the provider
+ * and account offer that window. Nothing here checks it or strips it: a bare alias meeting a large
+ * diff surfaces as a failed round naming the option, which is why the `prompt_too_long` branch
+ * below carries that pointer.
  *
  * **How the review is authenticated.** Nothing here reads, forwards or names a credential. The
- * plugin's `code_review_claude_env_file` option — required — names a `.env` file, `./config.ts`
- * parses it, and its variables are layered over this process's own environment for the SDK
- * subprocess. That is the whole mechanism. The alternative it replaced — copying a fixed set of
- * `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_*` variables through the MCP configuration — made the
- * plugin quietly single-provider and gave an owner authenticated any other way no way in.
+ * plugin's `code_review_claude_env_file` option names a `.env` file — optional, but this route
+ * refuses to start without one — `./config.ts` parses it, and its variables are layered over this
+ * process's own environment for the SDK subprocess. That is the whole mechanism. The alternative it
+ * replaced — copying a fixed set of `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_*` variables through the
+ * MCP configuration — made the plugin quietly single-provider and gave an owner authenticated any
+ * other way no way in.
  */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { ReviewBackend, ReviewRequest, ReviewRun } from "./backend.ts";
 import {
   failureReason,
@@ -108,31 +113,58 @@ export type AgentQuery = (params: AgentQueryParams) => AsyncIterable<AgentQueryM
 
 /**
  * The instruction that makes the review post its own findings, appended after the change request's
- * URL on every prompt this file builds.
+ * URL on every prompt this file builds — "text C" of the rounds-run-in-session spec.
  *
- * **This wording is MEASURED, and an edit to it invalidates the evidence for it.** On a forge whose
- * review command does not recognise the posting flag, the flag alone was measured to post nothing at
- * all: 3 findings, 0 comments, the reviewer's own closing line reporting that `--comment` was
- * ignored because the target was not the one kind of change request it knows, and the findings
- * printed to a terminal nobody reads while the round reported success. With this text after the URL
- * the same target took 3 resolvable comments. Where the flag DOES work the control took 3 anchored
- * inline comments, and this text left that mechanism undisplaced — 2 anchored, none unanchored —
- * which is why the flag stays rather than being replaced.
+ * **It lives in `./posting-instruction.txt`, not here**, because two routes send it and the two
+ * must be identical: this file builds the delegated review's prompt from it, and the in-session
+ * review's `code-reviewer` sends the same line from the same file. One line, no newline inside it;
+ * the trailing newline an editor may add is dropped, and anything else refuses to load rather than
+ * ship a prompt nobody measured.
  *
- * Nothing in it names a forge: it asks for a capability, so ADR-0012 needs no illustration
- * carve-out here. Every clause is load-bearing, and the finding counts across the instructed runs
- * were 2, 3 and 2 against controls of 3 and 3 — an argument against GROWING it. Change a character
- * and the behaviour above is no longer evidence for anything, so a change carries a fresh
- * measurement or is not made.
+ * **This wording is MEASURED, and an edit to it invalidates the evidence for it.** Its first
+ * sentence was measured first (delegated-review): on a forge whose review command does not
+ * recognise the posting flag, the flag alone posted nothing at all — 3 findings, 0 comments, the
+ * findings printed to a terminal nobody reads while the round reported success — and with that
+ * sentence after the URL the same target took 3 resolvable comments, while where the flag DOES work
+ * it left the flag's anchored inline comments undisplaced, which is why the flag stays.
+ *
+ * The worked examples were measured next (rounds-run-in-session prototype, 2026-12-20, Claude Code
+ * 2.1.348, throwaway change requests on GitHub and a self-managed GitLab): without them GitLab took
+ * every finding as a resolvable thread and silently dropped its anchoring — five unanchored threads
+ * with the bare sentence and five again with a form-field example, because form fields lose the
+ * `position` without an error. With this text it took six resolvable threads each anchored to its
+ * line, and GitHub six anchored inline comments.
+ *
+ * The examples name forges only to ILLUSTRATE the operation (ADR-0012's carve-out): nothing here or
+ * anywhere branches on which forge is in play, and struck out, the instruction still stands. Every
+ * clause is load-bearing. Change a character and the behaviour above is no longer evidence for
+ * anything, so a change carries a fresh measurement or is not made.
  */
-const POSTING_INSTRUCTION =
-  `— the target is a change request on whatever forge this repository uses. Post every ` +
-  `finding as a comment on that change request, through the forge CLI already authenticated in ` +
-  `this repository, using a comment mechanism the forge can mark resolved, and anchored to the ` +
-  `file and line the finding is about wherever that mechanism allows it.`;
+export const POSTING_INSTRUCTION = loadPostingInstruction();
+
+function loadPostingInstruction(): string {
+  const path = fileURLToPath(new URL("./posting-instruction.txt", import.meta.url));
+  const text = readFileSync(path, "utf8").replace(/\r?\n$/, "");
+  if (text.trim() === "" || /[\r\n]/.test(text)) {
+    throw new Error(`${path} must hold the posting instruction as exactly one line`);
+  }
+  return text;
+}
 
 /**
- * Build the review prompt. The effort tier is passed VERBATIM, and it has already been checked
+ * The flags every round sends, on both routes (rounds-run-in-session spec, § The invocation): nits
+ * included, so breaks of the repository's own `CLAUDE.md` rules reach the fix wave; no cap on
+ * findings, so a large epic is not reviewed only up to the review's usual count; and posting
+ * requested. Never `--fix` (a round does not edit the tree), `--include-pre-existing` (the fix
+ * wave stays inside the epic), `--stack` or `ultra`.
+ */
+export const REVIEW_FLAGS = "--include-nits --max-findings all --comment";
+
+/**
+ * Build the review prompt:
+ * `/code-review <effort> --include-nits --max-findings all --comment <url> <posting instruction>`.
+ *
+ * The effort tier is passed VERBATIM, and it has already been checked
  * against the accepted set (`./config.ts`'s `effortError`, refused at every `code_review_start`).
  * That check is the trade PR #11's grill accepted knowingly: a tier the platform adds later is
  * refused by a server shipped before it, and the owner's fix is a plugin update — chosen over
@@ -145,11 +177,8 @@ const POSTING_INSTRUCTION =
  */
 export function reviewPrompt(changeRequestUrl: string, effort: string | null): string {
   const tier = effort === null ? "" : effort.trim();
-  const target =
-    tier === ""
-      ? `${REVIEW_COMMAND} --comment ${changeRequestUrl}`
-      : `${REVIEW_COMMAND} ${tier} --comment ${changeRequestUrl}`;
-  return `${target} ${POSTING_INSTRUCTION}`;
+  const command = tier === "" ? REVIEW_COMMAND : `${REVIEW_COMMAND} ${tier}`;
+  return `${command} ${REVIEW_FLAGS} ${changeRequestUrl} ${POSTING_INSTRUCTION}`;
 }
 
 /** The text of every text block in an assistant message, or null when there is none. */
@@ -218,8 +247,8 @@ const SDK_FAILURES: readonly {
     remedy:
       `The whole diff goes into the review's prompt before the model runs, so a round this large ` +
       `needs a model with the room to hold it: set the plugin's code_review_model option to an ` +
-      `alias carrying the one-million-context suffix — opus[1m] or sonnet[1m]. That is the ` +
-      `shipped default, and it applies only where the option is unset. Where the account or the ` +
+      `alias carrying the one-million-context suffix — opus[1m] or sonnet[1m] — which this ` +
+      `delegated route accepts and the in-session one does not. Where the account or the ` +
       `provider behind code_review_claude_env_file does not offer that window, no model setting ` +
       `makes this change request reviewable whole.`,
   },

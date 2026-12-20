@@ -12,3 +12,11 @@ retry under that id addresses the same review rather than starting a second one.
 A round that finds problems is a successful call. Only a call that could not be answered at all — an unknown handle, a
 malformed URL, a second review while one is in flight — is an error, so a review's own failure is reported as a fact
 about the review rather than as a failure of the question.
+
+## Amendment
+
+This governs the **delegated review** only. Its premise — that the platform's own review cannot be reached from inside
+the run that needs it — stopped being true: the review is now a skill a **dispatch** may invoke, and a **round** is an
+**in-session review** unless the owner chooses this one (ADR-0020). An in-session round has no handle, no **poll** and
+no cancel: it is one skill invocation its dispatch waits on. Everything above still holds for the delegated review,
+which is kept unchanged in what it is.

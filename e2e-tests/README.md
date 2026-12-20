@@ -25,10 +25,14 @@ below.
 
 Four kinds of **spend** sit outside it, and each is outside for its own reason:
 
-- **The review rounds.** A **round** runs as its own `claude` process, spawned by the tools server through the Agent
-  SDK, so it writes its own top-level session record and its cost never reaches the orchestrator's total. This is
+- **The review rounds, on the delegated route.** A **delegated review** runs as its own `claude` process, spawned by
+  the tools server through the Agent SDK, so it writes its own top-level session record and its cost never reaches the
+  orchestrator's total. This is
   documented in `plugin/mcp/server/agent-backend.ts`, with a figure from a bigger epic: *"the parent accounting sees
-  the poller that waited, which on one measured epic was $0.50 against the $8.61 the review behind it spent."*
+  the poller that waited, which on one measured epic was $0.50 against the $8.61 the review behind it spent."* An
+  **in-session review**, the route a run takes by default and the one the build happy path now drives, is a fork
+  beneath its `code-reviewer` **dispatch**, so its cost is inside the total and the ceiling sees it. Every measured run
+  below predates that and took the delegated route.
 - **The responder.** It answers in the human's seat, beside the run rather than inside it. The harness counts it
   separately and holds the pair to one ceiling (`harness/ceilings.ts`) — this one is by design, not a gap.
 - **The verifier.** It judges what the run delivered once the run is over, carries its own ceiling and reports its own
@@ -44,7 +48,7 @@ Four kinds of **spend** sit outside it, and each is outside for its own reason:
   **$1.30** is. The observed delivery of 2026-09-06 below came in at a third of that — **$2.21**, being **$0.51** for
   nine **dispatch note**s on `haiku` and **$1.70** for the one synthesis — and what the gap most likely measures is the
   harness rather than the observer: the synthesis runs on `code_review_model`, the same option a **round**'s reviewer
-  does, which `REVIEW_OPTIONS` pins to `sonnet` against a shipped default of `opus[1m]`. So an observation read out of a
+  does, which `REVIEW_OPTIONS` pins to `sonnet` against a shipped default of `opus`. So an observation read out of a
   run directory is a harness-configured observation, and whether a user's is nearer $6.70 turns on which model that
   option named in the run being read. Five readings of four runs and nothing more — CONTRIBUTING.md § Replaying a run's
   records carries what it rests on.
@@ -55,11 +59,11 @@ totals are the run alone and stay comparable to each other; what they cannot tel
 now, which is those totals plus a refinement's or a delivery's observation. The delivery of 2026-09-06 carries its own
 observation on its own line, so that one is not missing it.
 
-**So the spend ceiling cannot see review spend at all.** On the delivery of 2026-08-15 that is $0.32 against a $25
-ceiling, and on the one of 2026-09-06 $0.97 — but the harness deliberately configures the cheapest review there is
-(`REVIEW_OPTIONS` in `harness/install.ts`: `low` effort on `sonnet`, against a shipped default of `opus[1m]`), and the
-plugin's own measurement above is $8.61 for one epic's reviews. The number is small here because of how the harness is
-configured, not because the gap is small.
+**So on the delegated route the spend ceiling cannot see review spend at all.** On the delivery of 2026-08-15 that is
+$0.32 against a $25 ceiling, and on the one of 2026-09-06 $0.97 — but the harness deliberately configures the cheapest
+review there is (`REVIEW_OPTIONS` in `harness/install.ts`: `low` effort on `sonnet`, against a shipped default of
+`opus`), and the plugin's own measurement above is $8.61 for one epic's reviews. The number is small here because of how
+the harness is configured, not because the gap is small.
 
 ### The four things that make the arithmetic wrong if you skip them
 

@@ -19,7 +19,7 @@ export interface ReviewRequest {
   effort: string | null;
   model: string | null;
   /**
-   * the variables the owner's REQUIRED environment file assigned, to be layered over the server's
+   * the variables the owner's environment file assigned, to be layered over the server's
    * own environment — startup configuration like the two above, and for the same reason: a caller
    * must not be able to choose the identity a review runs as.
    */

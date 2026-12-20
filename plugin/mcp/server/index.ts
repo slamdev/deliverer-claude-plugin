@@ -198,9 +198,11 @@ const requireUsableEffort = (): void => {
 };
 
 /**
- * And the owner's environment file, for the same reason and in the same place. The check itself
- * lives in `./config.ts` beside the effort tier's, so the two owner-configuration defects have one
- * shape and one refusal point.
+ * And the owner's environment file — unusable, or not named at all — for the same reason and in the
+ * same place. The check itself lives in `./config.ts` beside the effort tier's, so the two
+ * owner-configuration defects have one shape and one refusal point. Not naming one is no defect of
+ * the plugin's — the in-session route needs none — but it is one of this server's, which runs only
+ * the delegated review.
  *
  * It matters more than the tier does. A review that cannot be given the environment its owner
  * configured is a review running as whatever identity happened to be around — which either fails to

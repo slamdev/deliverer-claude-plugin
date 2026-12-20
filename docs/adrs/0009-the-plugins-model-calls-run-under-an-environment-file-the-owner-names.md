@@ -36,3 +36,17 @@ all is a refusal for every review; the same file leaves the observation running 
 that the named source was unusable and why. The postures differ because the stakes do. A review running as an identity
 nobody chose is worse than no review — it writes in the owner's repository and posts in their name. An observation
 that judged something is better than one that judged nothing, and nothing it does reaches the **run** either way.
+
+## Amendment
+
+The file now authenticates the **delegated review** and the observation, and nothing else: a **round** is an
+**in-session review** unless the owner chooses the delegated one (ADR-0020), and an in-session round runs as the
+identity the **run** already holds and never reads the file. So the option is **optional**. The delegated review's
+posture is unchanged and now covers absence too: with no file named, every delegated review is refused with a reason
+that says that route needs one and names the option. The observation's posture is unchanged as well: with no file
+named it runs on the environment it inherited, and says the file was not named.
+
+That retires the argument above that widening the file "costs no configuration" because every working install already
+names one. An install on the default route names none, so its observation authenticates by inheritance — which is
+exactly what a host that withholds its credential from the observation breaks. Such an owner names a file, as before;
+the difference is that nothing else now makes them.

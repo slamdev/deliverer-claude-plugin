@@ -37,10 +37,12 @@ import {
   addTokens,
   asObject,
   attributionOf,
+  bareAgentName,
   numberField,
   objectField,
   PLUGIN_NAME,
   requestUsage,
+  REVIEW_FORK,
   stringField,
   totalTokens,
   type DispatchRecord,
@@ -49,7 +51,14 @@ import {
   type TokenTotals,
 } from "./records.ts";
 import { pluginDirectoryInText, type PluginDirectory } from "./plugin-commit.ts";
-import { addPricing, pricingOf, RATES_AS_OF, RATES_SOURCE, type Pricing } from "./rates.ts";
+import {
+  addPricing,
+  NOTHING_PRICED,
+  pricingOf,
+  RATES_AS_OF,
+  RATES_SOURCE,
+  type Pricing,
+} from "./rates.ts";
 import {
   contentBlocks,
   elapsed,
@@ -59,6 +68,7 @@ import {
   TASK_TOOLS,
   type Trace,
   type TraceDispatch,
+  type TraceForkedSkill,
 } from "./trace.ts";
 
 /* ─────────────────────────────────── what the facts hold ─────────────────────────────────── */
@@ -97,7 +107,8 @@ export interface RunExtent {
  * server published — `completed`, `failed` with the reason that poll names, `cancelled`, or a
  * non-terminal word for a round nothing ever saw finish. Never a vocabulary of the debrief's own.
  */
-export interface RunRound {
+export interface DelegatedRound {
+  readonly route: "delegated";
   readonly reviewId: string;
   /** every call to the plugin's review tools carrying this id, start and cancel among them */
   readonly polls: number;
@@ -124,6 +135,51 @@ export interface RunRound {
   /** which records the polls sit in, so the figures above can be found in the trace */
   readonly where: readonly string[];
 }
+
+/**
+ * One **in-session review**: a `code-reviewer` **dispatch** whose round ran as the platform's
+ * `code-review` skill, forked beneath it (rounds-run-in-session ticket 04; the spec's § The
+ * observer).
+ *
+ * **One dispatch, one round, however many forked skills.** A review that said it read nothing is
+ * invoked once more inside the same dispatch, so a round can leave two forked skills — and is still
+ * the one round the orchestrator counts, so its spend is both forked skills' together.
+ *
+ * `status` is **the `status:` word of `code-reviewer`'s own report**, verbatim, as a delegated
+ * round's is the last poll's: `completed`, `failed`, `not started`, or whichever of the report's
+ * five words it wrote. Nothing else of that report is read — its body is the review's text
+ * (ADR-0018).
+ *
+ * **Its spend is an estimate, and says so.** Nobody measured it: it is the forked skills' own
+ * tokens priced at `./rates.ts`'s rates, the same table and the same caveats as the run's own
+ * spend, and it is inside the run's own spend rather than beside it — which is the difference from
+ * a delegated round, whose dollars are the tools server's measurement of a reviewer out of band.
+ */
+export interface InSessionRound {
+  readonly route: "in-session";
+  /** the `code-reviewer` dispatch the round is, by its ordinal and its agent */
+  readonly dispatch: number;
+  readonly agentType: string;
+  readonly startedAt: string | undefined;
+  readonly status: string | undefined;
+  /** the forked skills beneath that dispatch — one, or two where the review was invoked again */
+  readonly forkedSkills: number;
+  /**
+   * how many of those the host says did not finish — a sidecar that does not say is not counted,
+   * because the review fork's never does in a non-interactive session (the paid build run of
+   * 2026-12-20), and every such round would otherwise read as cut short
+   */
+  readonly unfinishedForkedSkills: number;
+  /** the forked skills' own models, off their sidecars, which are the dispatch's */
+  readonly models: readonly string[];
+  readonly tokens: TokenTotals;
+  readonly spend: Pricing;
+  /** the forked skills' own time, first entry to last, summed */
+  readonly reviewMs: number | undefined;
+}
+
+/** A **round** on either route, each saying which (rounds-run-in-session ticket 04). */
+export type RunRound = DelegatedRound | InSessionRound;
 
 /** How the run itself ended, read off the task list it kept and its own last words. */
 export interface RunEnding {
@@ -327,9 +383,25 @@ export function runFactsOf(input: RunFactsInput): RunFacts {
   const ownUsage = requestUsage(window);
   const ownTokens = totalTokens(ownUsage.values());
   const ownSpend = pricingOf(ownUsage.values());
-  const spend = dispatches.reduce((total, it) => addPricing(total, it.spend), ownSpend);
+  // The forked skills beneath the run's own dispatches are the run's own spend too: an in-session
+  // review runs inside the run, so its tokens are the run's and the run's total is finally its
+  // total (rounds-run-in-session ticket 04). A forked skill beneath a dispatch outside the run is
+  // not counted, for the reason that dispatch is not.
+  const inRun = new Set(dispatches.map((it) => it.ordinal));
+  const forkedSkills = input.trace.forkedSkills.filter(
+    (it) => it.parentOrdinal !== undefined && inRun.has(it.parentOrdinal),
+  );
+  const spend = forkedSkills.reduce(
+    (total, it) => addPricing(total, it.spend),
+    dispatches.reduce((total, it) => addPricing(total, it.spend), ownSpend),
+  );
   unpricedLoss(spend, losses);
-  const rounds = roundsOf(window, dispatches, input.dispatchRecords, losses);
+  const rounds = withInSessionRounds(
+    roundsOf(window, dispatches, input.dispatchRecords, losses),
+    dispatches,
+    forkedSkills,
+    losses,
+  );
 
   let taskUpdates = 0;
   let toolCalls = 0;
@@ -362,7 +434,14 @@ export function runFactsOf(input: RunFactsInput): RunFacts {
   // Last, because both of them compare what is ABOVE against what is on disk: the dispatches this
   // reading settled on and the extent it chose have to exist before either can be checked
   // (the-observation-reports-the-whole-run ticket 05; D10 and D11).
-  crossCheckDispatchRecords(input.dispatchRecords, dispatches, entries, bounds, losses);
+  crossCheckDispatchRecords(
+    input.dispatchRecords,
+    dispatches,
+    forkedSkills,
+    entries,
+    bounds,
+    losses,
+  );
   crossCheckAttributionOutside(entries, bounds, losses);
 
   return {
@@ -372,7 +451,10 @@ export function runFactsOf(input: RunFactsInput): RunFacts {
     ending: endingOf(window),
     dispatches,
     rounds,
-    tokens: dispatches.reduce((total, it) => addTokens(total, it.tokens), ownTokens),
+    tokens: forkedSkills.reduce(
+      (total, it) => addTokens(total, it.tokens),
+      dispatches.reduce((total, it) => addTokens(total, it.tokens), ownTokens),
+    ),
     ownTokens,
     spend,
     ownSpend,
@@ -956,6 +1038,7 @@ function agentCallsIn(entries: readonly JsonObject[]): Set<string> {
 function crossCheckDispatchRecords(
   records: readonly DispatchRecord[],
   dispatches: readonly TraceDispatch[],
+  forkedSkills: readonly TraceForkedSkill[],
   entries: readonly JsonObject[],
   bounds: RunBounds,
   losses: string[],
@@ -974,6 +1057,8 @@ function crossCheckDispatchRecords(
     if (dispatch.agentId !== undefined) placed.add(dispatch.agentId);
     if (dispatch.recordPath !== undefined) placed.add(dispatch.recordPath);
   }
+  // A forked skill beneath one of those is placed too — inside its dispatch (ticket 04).
+  for (const forked of forkedSkills) placed.add(forked.recordPath);
   const unplaced = records.filter((record) => {
     if (placed.has(record.agentId) || placed.has(record.file.path)) return false;
     const claimedBy = record.sidecar?.toolUseId;
@@ -998,8 +1083,7 @@ function crossCheckDispatchRecords(
 function sidecarClause(record: DispatchRecord): string {
   const named = record.sidecar?.agentType;
   if (named === undefined) return "no sidecar beside it names an agent";
-  const bare = named.startsWith(`${PLUGIN_NAME}:`) ? named.slice(PLUGIN_NAME.length + 1) : named;
-  return OWN_AGENTS.has(bare)
+  return OWN_AGENTS.has(bareAgentName(named))
     ? `its sidecar names \`${named}\`, one of this plugin's own agents`
     : "its sidecar names an agent that is not one of this plugin's own";
 }
@@ -1114,6 +1198,7 @@ function roundsOf(
     const spend = objectField(reported?.payload, "spend");
     const last = polls.filter((it) => it.kind === "answer").at(-1);
     rounds.push({
+      route: "delegated",
       reviewId,
       polls: polls.filter((it) => it.kind === "call").length,
       startedAt: polls[0]?.at,
@@ -1137,6 +1222,109 @@ function roundsOf(
     }
   }
   return rounds;
+}
+
+/** The five words `code-reviewer`'s report may end a round on, as `plugin/agents/code-reviewer.md`
+ *  lists them. Two of them are two words, which is why this is a list and not a token. */
+const REPORT_STATUSES = ["completed", "failed", "cancelled", "unknown id", "not started"];
+
+/**
+ * The run's delegated rounds with its in-session ones added, in the order they started
+ * (rounds-run-in-session ticket 04).
+ *
+ * **What makes a dispatch an in-session round** is a `code-review` forked skill beneath a
+ * `code-reviewer` dispatch, or that dispatch's report saying `route: in-session` — the second
+ * because a round the host refused to start leaves no forked skill and is still a round the
+ * orchestrator counted, as a delegated start the server refused is. A `code-reviewer` dispatch with
+ * neither is a delegated round's, and `roundsOf` has already read it off its polls.
+ *
+ * A run with no in-session round returns `delegated` itself, untouched and unsorted, so its debrief
+ * replays byte for byte as it did before this existed.
+ */
+function withInSessionRounds(
+  delegated: readonly RunRound[],
+  dispatches: readonly TraceDispatch[],
+  forkedSkills: readonly TraceForkedSkill[],
+  losses: string[],
+): readonly RunRound[] {
+  const inSession: InSessionRound[] = [];
+  for (const dispatch of dispatches) {
+    if (bareAgentName(dispatch.agentType) !== "code-reviewer") continue;
+    const own = forkedSkills.filter(
+      (it) => it.parentOrdinal === dispatch.ordinal && it.skillName === REVIEW_FORK,
+    );
+    const report = reportText(dispatch.reportInFull);
+    if (own.length === 0 && !/(?:^|\s)route:[\s`*]*in-session\b/.test(report)) continue;
+    const status = statusIn(report);
+    if (status === undefined) {
+      losses.push(
+        `dispatch #${dispatch.ordinal} ${dispatch.agentType} ran an in-session round and its ` +
+          `report carries no \`status:\` line in the five words it may use, so how that round ` +
+          `ended is not in these records`,
+      );
+    }
+    const durations = own.map((it) => it.durationMs);
+    inSession.push({
+      route: "in-session",
+      dispatch: dispatch.ordinal,
+      agentType: dispatch.agentType,
+      startedAt: dispatch.startedAt,
+      status,
+      forkedSkills: own.length,
+      unfinishedForkedSkills: own.filter((it) => it.finished === false).length,
+      models: [...new Set(own.map((it) => it.model).filter((it) => it !== undefined))],
+      tokens: own.reduce((total, it) => addTokens(total, it.tokens), totalTokens([])),
+      spend: own.reduce((total, it) => addPricing(total, it.spend), NOTHING_PRICED),
+      reviewMs: durations.some((it) => it === undefined)
+        ? undefined
+        : durations.reduce<number>((total, it) => total + (it ?? 0), 0),
+    });
+  }
+  if (inSession.length === 0) return delegated;
+  // Stable, so rounds that started at one instant keep the order they were read in.
+  return [...delegated, ...inSession].sort((left, right) => {
+    const a = left.startedAt ?? "";
+    const b = right.startedAt ?? "";
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+}
+
+/**
+ * The `status:` word of a `code-reviewer` report, or `undefined` where it carries none of the five.
+ *
+ * **The first `status:` in the report, and only one of the five words after it.** The report opens
+ * with its header — `route:`, `review_id:`, `status:` — so the first one is the header's; and
+ * matching the vocabulary rather than taking whatever follows is what keeps the review's own prose,
+ * which is the report's body, from ever reaching the debrief through this (ADR-0018). The report is
+ * read collapsed to one line, which is how the trace hands it over, and the markdown a model may
+ * wrap a header in is tolerated.
+ */
+function statusIn(report: string): string | undefined {
+  const at = /(?:^|\s)status:/.exec(report);
+  if (at === null) return undefined;
+  const after = report.slice(at.index + at[0].length).replace(/^[\s`*]*/, "");
+  return REPORT_STATUSES.find(
+    (word) => after.startsWith(word) && !/[a-z]/i.test(after.charAt(word.length)),
+  );
+}
+
+/**
+ * A report as the agent wrote it, where the trace handed it over as the host's content blocks.
+ *
+ * A foreground dispatch's tool result is a list of `{"type": "text", "text": …}` blocks, and the
+ * trace collapses it as JSON — so its newlines arrive as the two characters `\n`, and the header's
+ * `status:` sits glued to the line before it. Collapsing whitespace leaves JSON parseable, so it is
+ * read back here; anything that is not that shape is the report already.
+ */
+function reportText(report: string): string {
+  let blocks: unknown;
+  try {
+    blocks = JSON.parse(report);
+  } catch {
+    return report;
+  }
+  if (!Array.isArray(blocks)) return report;
+  return blocks.map((block) => stringField(asObject(block), "text") ?? "").join("\n");
 }
 
 /** Every call to the plugin's own review tools in one record, with what it came back with. */

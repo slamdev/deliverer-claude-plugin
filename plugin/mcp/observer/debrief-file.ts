@@ -29,7 +29,14 @@ import { join } from "node:path";
 import { NO_TOKENS, type TokenTotals } from "./records.ts";
 import { formatDuration, plural, tokenDetail, type Trace, type TraceDispatch } from "./trace.ts";
 import { observationDirectory, writeFileAtomically } from "./trace-file.ts";
-import { epicName, runSkills, type RunFacts, type RunRound } from "./run-facts.ts";
+import {
+  epicName,
+  runSkills,
+  type DelegatedRound,
+  type InSessionRound,
+  type RunFacts,
+  type RunRound,
+} from "./run-facts.ts";
 // The table's own wording, which the run's spend line and the observation's own cost line both rest
 // on: `./rates.ts` holds the rates, the date they were read and how they are stated, so this document
 // carries one account of them rather than two (the-observation-reports-the-whole-run ticket 06; D12).
@@ -703,10 +710,17 @@ export function renderDebrief(input: DebriefInput): string {
   );
   bullet(out, "wall clock", wallClockLine(facts));
   bullet(out, "dispatches", `${facts.dispatches.length} — ${dispatchTally(facts.dispatches)}`);
-  bullet(out, "rounds", roundsLine(facts.rounds));
-  for (const round of facts.rounds) subBullet(out, roundLine(round));
+  const routes = routesOf(facts.rounds);
+  bullet(out, "rounds", roundsLine(facts.rounds, routes));
+  const nameDelegatedRoute = routes.delegated && routes.inSession;
+  for (const round of facts.rounds) {
+    subBullet(
+      out,
+      round.route === "in-session" ? inSessionRoundLine(round) : roundLine(round, nameDelegatedRoute),
+    );
+  }
   bullet(out, "how the run ended", facts.ending.line);
-  bullet(out, "the run's spend", spendLine(facts));
+  bullet(out, "the run's spend", spendLine(facts, routes));
   bullet(out, "what this observation cost", costLine(judging));
   // Only where a note was actually attempted, so a facts-only replay is byte for byte ticket 03's
   // and a run that died before dispatching anything says nothing about notes it never owed.
@@ -1091,6 +1105,19 @@ function wallClockLine(facts: RunFacts): string {
   );
 }
 
+/** Which routes the run's rounds took, read once and handed to every line that words by them. */
+interface RoundRoutes {
+  readonly delegated: boolean;
+  readonly inSession: boolean;
+}
+
+function routesOf(rounds: readonly RunRound[]): RoundRoutes {
+  return {
+    delegated: rounds.some((it) => it.route === "delegated"),
+    inSession: rounds.some((it) => it.route === "in-session"),
+  };
+}
+
 /** A dispatch count counts dispatches. Thirteen dispatches leave 26 files, and files are not it. */
 function dispatchTally(dispatches: readonly TraceDispatch[]): string {
   const byAgent = new Map<string, number>();
@@ -1101,14 +1128,63 @@ function dispatchTally(dispatches: readonly TraceDispatch[]): string {
   return tally === "" ? "none" : tally;
 }
 
-function roundsLine(rounds: readonly RunRound[]): string {
+function roundsLine(rounds: readonly RunRound[], routes: RoundRoutes): string {
   if (rounds.length === 0) {
     return "0 — no review round was started, which is what a refinement looks like";
   }
+  const { delegated, inSession } = routes;
   return (
     `${rounds.length} started, ending ${rounds.map((it) => it.status ?? "unreported").join(", ")}` +
-    `. Counted per review id across the run's own record and every per-dispatch record, since the ` +
-    `run's own holds only the polls the orchestrator made itself.`
+    (!delegated
+      ? ""
+      : `. ${inSession ? "The delegated ones are counted" : "Counted"} per review id across the ` +
+        `run's own record and every per-dispatch record, since the run's own holds only the ` +
+        `polls the orchestrator made itself`) +
+    (!inSession
+      ? "."
+      : `. ${delegated ? "Each in-session one is" : "Each is"} one \`code-reviewer\` dispatch ` +
+        `whose review ran inside it, as the platform's \`code-review\` forked beneath it, and ` +
+        `how it ended is the \`status:\` word of that dispatch's own report.`)
+  );
+}
+
+/**
+ * One **in-session review**'s line (rounds-run-in-session ticket 04): the route, the dispatch it
+ * was, its report's own `status:` word, and what its forked skills spent.
+ *
+ * **The spend is labelled an estimate on the line itself**, because the delegated lines beside it
+ * carry a figure the tools server measured and this one is tokens priced from the plugin's own
+ * table — two different claims in the same column, and a reader comparing them has to be told.
+ * Unknown where nothing could be priced, never zero (`GLOSSARY.md`'s **spend**).
+ *
+ * Nothing of the review is here: no finding, no count of findings, no word of its prose (ADR-0018).
+ * What a round found is the change request's business; how it ran is the plugin's.
+ */
+function inSessionRoundLine(round: InSessionRound): string {
+  const forkedSkills =
+    round.forkedSkills === 0
+      ? "no forked skill beneath it in these records"
+      : `${plural(round.forkedSkills, "forked skill", "forked skills")}` +
+        (round.models.length === 0 ? "" : `, on ${round.models.join(", ")}`) +
+        (round.unfinishedForkedSkills === 0
+          ? ""
+          : `, ${round.unfinishedForkedSkills} of ${round.forkedSkills} not finished by the ` +
+            `host's account`);
+  const spend =
+    round.forkedSkills === 0
+      ? "nothing reviewed, so nothing spent on a review"
+      : round.spend.usd === undefined
+        ? "spend unknown — nothing its forked skills spent could be priced"
+        : `about $${round.spend.usd.toFixed(2)}, **an estimate**: the forked skills' own tokens ` +
+          `(${tokenDetail(round.tokens)}) priced at the rates the run's spend below states, ` +
+          `and inside that figure`;
+  return (
+    `in-session, dispatch #${round.dispatch} ${round.agentType} — ` +
+    `**${round.status ?? "its report carries no status"}**; ${forkedSkills}` +
+    (round.reviewMs === undefined || round.forkedSkills === 0
+      ? ""
+      : `; ${formatDuration(round.reviewMs)} inside the review`) +
+    `; ${spend}${unpricedClause(round.spend)}`
   );
 }
 
@@ -1126,13 +1202,16 @@ function roundsLine(rounds: readonly RunRound[]): string {
  * document that says on its face it carries neither, so `RunRound.lastPollError` is already the
  * observer's own words about that answer rather than the answer (ADR-0018).
  */
-function roundLine(round: RunRound): string {
+function roundLine(round: DelegatedRound, nameDelegatedRoute: boolean): string {
   const spend =
     round.costUsd === undefined
       ? "spend unknown — no poll of it came back carrying one"
       : `$${round.costUsd.toFixed(2)} on ${round.provider ?? "an unnamed provider"}` +
         (round.model === undefined ? "" : ` (${round.model})`);
   return (
+    // Named only beside an in-session round: alone, a review id and calls to the review tools say
+    // the route already, and a delegated-only run replays byte for byte as before (ticket 04).
+    (nameDelegatedRoute ? "delegated, " : "") +
     `\`${round.reviewId}\` — **${round.status ?? "no poll ever reported a status"}**` +
     (round.reason === "" ? "" : `, reason: ${round.reason}`) +
     `; ${plural(round.polls, "call", "calls")} to the review tools, in ${round.where.join(" and ")}` +
@@ -1165,9 +1244,16 @@ function roundLine(round: RunRound): string {
  * The rounds' dollars above are the tools server's own measurement of a **round**, and the two are
  * still never added: this figure is of the run's own API requests, a round's is of a reviewer that
  * ran out of band, and one total would present them as one thing.
+ *
+ * **An in-session round is the other way round** (rounds-run-in-session ticket 04): its review ran
+ * in the run's own session, so its forked skills' tokens are already in this figure, and its line
+ * above is an estimate of its share of it rather than a second figure beside it. Each clause is
+ * printed only where a round of its route ran, so a run of delegated rounds reads exactly as it
+ * did.
  */
-function spendLine(facts: RunFacts): string {
+function spendLine(facts: RunFacts, routes: RoundRoutes): string {
   const { spend, ownSpend } = facts;
+  const { delegated, inSession } = routes;
   const dollars =
     spend.usd === undefined
       ? `**In dollars: unknown.** Nothing in this run could be priced — unknown is the honest ` +
@@ -1178,13 +1264,19 @@ function spendLine(facts: RunFacts): string {
         `tokens. ${ratesClause(spend.models)} ${vendorClause(spend.idPrefixes)}`;
   return (
     `${tokenDetail(facts.tokens) || "no tokens recorded"} — the whole run: the orchestrator's own ` +
-    `turns (${tokenDetail(facts.ownTokens) || "none"}) and every dispatch's together, counted per ` +
-    `API request and never per entry. ${dollars}${unpricedClause(spend)}` +
-    (facts.rounds.length === 0
+    `turns (${tokenDetail(facts.ownTokens) || "none"}) and every dispatch's together` +
+    (inSession ? `, the forked skills of its in-session rounds among them` : "") +
+    `, counted per API request and never per entry. ${dollars}${unpricedClause(spend)}` +
+    (!delegated
       ? ""
-      : ` The rounds above carry dollars of their own, measured by the tools server rather than ` +
-        `priced here, and the two are deliberately never added — one total would present a ` +
-        `reviewer that ran out of band as part of what the run's own requests cost.`)
+      : ` The ${inSession ? "delegated " : ""}rounds above carry dollars of their own, measured ` +
+        `by the tools server rather than priced here, and the two are deliberately never added — ` +
+        `one total would present a reviewer that ran out of band as part of what the run's own ` +
+        `requests cost.`) +
+    (!inSession
+      ? ""
+      : ` The in-session rounds above are inside this figure rather than beside it: their ` +
+        `reviews ran in the run's own session, and their estimates are their share of it.`)
   );
 }
 

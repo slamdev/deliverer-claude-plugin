@@ -81,3 +81,11 @@ Nothing in the grounds above moves, because none of it ever rested on where a fi
 the signal, the idle bound still catches the failure, the cap still exists only so that "never" stays out of reach, both
 bounds are still the server's own, and no owner can tune either. A refusal goes on naming both of them, because a caller
 that has just been refused is the one caller with something to wait for.
+
+## Amendment
+
+This governs the **delegated review** only. An **in-session review** (ADR-0020) never reaches the server, so none of
+these bounds applies to it: nothing but the host ends a wedged one, and one at a time holds there only because a
+**round** is one **dispatch** and a run dispatches one agent at a time. That is a cost ADR-0020 accepts knowingly, and
+an owner who will not accept it chooses the delegated review, where every figure above still stands and stays
+untunable.

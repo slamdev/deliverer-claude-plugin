@@ -40,12 +40,13 @@ You are needed for the conversation at the start and the merge at the end. Every
   written once the last fixes have landed
 - green checks, and the change request flipped out of draft (if the checks are red it stays a draft, and the report says
   so)
-- a closing report: how many tickets landed, how many spec findings were raised, what the reviews cost, every road it
+- a closing report: how many tickets landed, how many spec findings were raised, how each review ended, every road it
   took without asking, what was escalated, and what was declined and why
 
 ## Requirements
 
-- **Claude Code**, and a Claude subscription or API credentials
+- **Claude Code** 2.1.339 or later — the oldest whose code review takes the flags a round sends — and a Claude
+  subscription or API credentials
 - **two settings in Claude Code itself** — the todo tools on, the experimental agent teams off (see [Claude Code's own
   settings](#claude-codes-own-settings)). Without the first a run has no task list to report its progress on; with the
   second an epic's stages stop being dispatched one at a time. Fact-finding is the one thing meant to overlap: a
@@ -54,8 +55,8 @@ You are needed for the conversation at the start and the merge at the end. Every
 - **Node.js** 22.18+ or 23.6+, and **npm**, on your `PATH`
 - a **git repository with a remote**, and the CLI for your forge authenticated (`gh` for GitHub, `glab` for GitLab) —
   the plugin works through change requests, so it has to be able to open and comment on them
-- a **credentials file** for the code review (see [Configuration](#configuration)) — this one is required, and no review
-  runs without it
+- a **credentials file** only if you choose the `delegated` review route (see [Configuration](#configuration)) — the
+  default route reviews as the session you already have
 
 ## Install
 
@@ -69,8 +70,8 @@ You are needed for the conversation at the start and the merge at the end. Every
    The plugin depends on [`mattpocock-skills`](https://github.com/mattpocock/skills), which Claude Code installs
    alongside it.
 
-2. **Point the plugin at credentials.** Claude Code asks for the plugin's options when you enable it, and you can
-   change them later from `/plugin`. The one that must be set is the **environment file** — see below.
+2. **Look over the options.** Claude Code asks for the plugin's options when you enable it, and you can change them
+   later from `/plugin`. Every one has a working default or may stay unset — see below.
 
 3. **Give it a few seconds.** The first time on a new machine, the plugin sets itself up in the background — from the
    session you installed in, or from the next one you start, whichever comes first. If a review fails before that
@@ -93,31 +94,46 @@ write `GLOSSARY.md` and nothing else, so move it — `git mv CONTEXT.md GLOSSARY
 
 Set these from `/plugin` → **deliverer**.
 
-**Environment file** — _required, no default._ Path to a file in `.env` format holding the credentials every model
-call the plugin makes runs under — each code review, and the observation of each run. Read once when a session starts,
-so an edit takes effect in your next session.
+**Environment file** — _optional, no default._ Path to a file in `.env` format holding the credentials the
+`delegated` review and the observation of each run make their model calls under. The `in-session` route never reads
+it. Read once when a session starts, so an edit takes effect in your next session. See
+[The environment file](#the-environment-file).
 
-**Code review effort** — _default `medium`._ How deep each review goes: `low`, `medium`, `high`, `xhigh` or `max`.
-Deeper costs more time and money, and raises more findings for the fix waves to work through.
+**Code review route** — _default `in-session`._ How each review round runs.
 
-**Code review model** — _default `opus[1m]`._ Which model reviews, and the model the observation's own synthesis runs on
-with it. The `[1m]` suffix is the one-million-token context window, and it is what lets a review read a large diff at
-all: the whole diff goes into the review's prompt before the model runs, so a bare alias meets an epic-sized change
-request with a "prompt is too long" failure and no review. Whatever you set is used verbatim, so a bare alias gives that
-window up. An alias travels between providers; the `[1m]` suffix does not — it selects a long-context beta, measured
-only against the first-party provider, where it works on `opus` and `sonnet` and is refused on `haiku`. On another
-provider, or on an account without that window, it may be refused as well; a round that meets that fails with a reason
-naming this option, and a bare alias is what you set instead. Leave it empty to take whatever your credentials already
-default to.
+- `in-session` runs Claude Code's own code review inside the run, as you: the identity your session already holds posts
+  its comments, its spend is part of the run's, and nothing but Claude Code bounds it — a review that hangs holds its
+  round until it ends.
+- `delegated` runs the review in a separate process through the plugin's tools server, as the identity the
+  **environment file** names, under the server's bounds: one review at a time, ended after thirty minutes with nothing
+  happening or four hours in all.
+
+A round that fails on one route is a failed round; it is never retried on the other. Any other value starts no round,
+and the run's report names this option.
+
+**Code review effort** — _default `medium`._ How deep each review goes, on either route: `low`, `medium`, `high`,
+`xhigh` or `max`. Deeper costs more time and money, and raises more findings for the fix waves to work through.
+
+**Code review model** — _default `opus`._ Which model reviews, and the model the observation's own synthesis runs on
+with it — the synthesis holds a whole run, so it asks for `opus` and `sonnet` as `opus[1m]` and `sonnet[1m]`. On the
+`in-session` route it takes an alias only — `opus`, `sonnet`, `haiku` — and anything else, a pinned model id or a `[1m]`
+suffix, starts no round, with a reason naming this option. On the `delegated` route it is used verbatim, and `opus[1m]`
+is available there: the `[1m]` suffix is the one-million-token context window, which lets the delegated review read a
+large diff at all, since it puts the whole diff into its prompt before the model runs — a bare alias meets an epic-sized
+change request there with a "prompt is too long" failure and no review. An alias travels between providers; the `[1m]`
+suffix does not — it selects a long-context beta, measured only against the first-party provider, where it works on
+`opus` and `sonnet` and is refused on `haiku`. On another provider, or on an account without that window, it may be
+refused as well; a round that meets that fails with a reason naming this option. Leave it empty to take whatever your
+credentials already default to on the `delegated` route, and the review agent's own model on the `in-session` one.
 
 **Observe runs** — _default on._ Whether each run is observed and comes back as a debrief. See
 [Observation](#observation) for what that means; turning it off stops the whole thing.
 
 ### The environment file
 
-Each review runs as its own Claude agent, and so does each reading an observation makes; this file is how they log in.
-One `KEY=value` per line; blank lines and `#` comments are fine. Put in whatever authenticates Claude Code for you, for
-example:
+A `delegated` review runs as its own Claude agent, and so does each reading an observation makes; this file is how
+they log in. An `in-session` review needs none: it runs as your session. One `KEY=value` per line; blank lines and `#`
+comments are fine. Put in whatever authenticates Claude Code for you, for example:
 
 ```
 CLAUDE_CODE_OAUTH_TOKEN=...
@@ -126,10 +142,12 @@ CLAUDE_CODE_OAUTH_TOKEN=...
 or an API key, or the variables for Bedrock or Vertex if that is how you are set up. Keep the file out of version
 control — it holds a credential.
 
-If the file is missing, unreadable, not in `.env` format, or assigns nothing, every review is refused with a message
-saying exactly that, rather than quietly running as whatever identity happened to be lying around. An observation is
-not refused: it falls back to whatever the process it was started in authenticates with, and its debrief says the file
-you named could not be used and why.
+Leave it unset and nothing changes on the `in-session` route. On the `delegated` route every review is then refused
+with a message saying that route needs an environment file and naming the option — and so is every review whose file
+is unreadable, not in `.env` format, or assigns nothing — rather than quietly running as whatever identity happened to
+be lying around. An observation is never refused: with no file named, or one it cannot use, it runs on whatever the
+process it was started in authenticates with, and its debrief says the file was not named, or could not be used and
+why.
 
 ### Claude Code's own settings
 
@@ -245,11 +263,12 @@ notes of a few tens, and a trace that is nearly all of it — between 100 KB and
 and bounded: the trace is built to a 600,000-character budget however long the run was. They stay until you delete
 them yourself.
 
-**What it costs.** Observation calls models of its own, and they run under the **environment file you named above** —
-the same one each code review runs under. Where that file is what your own session authenticates with, which is the
-usual case, the observation draws on the same account your run does, so on a subscription your run and its observer can
-compete for the same rate limit; where it names another identity, that is the one the observation spends on, and the
-debrief says so. There is no back-off. It makes two kinds of call:
+**What it costs.** Observation calls models of its own, and they run under the **environment file** if you named one —
+the same one a `delegated` review runs under — or else on the environment the run was started in. Where that is what
+your own session authenticates with, which is the usual case, the observation draws on the same account your run does,
+so on a subscription your run and its observer can compete for the same rate limit; where the file names another
+identity, that is the one the observation spends on, and the debrief says so. There is no back-off. It makes two kinds
+of call:
 
 - **One per dispatch, on a cheap tier**, the moment that dispatch finishes. A dispatch is one agent your run sent off:
   one stage's work, or one question of fact a refinement's interview sent out to be answered — either kind counts, and
@@ -286,9 +305,10 @@ the trace it is bounded by nothing — a note reads what one agent read and wrot
 so it is named and opened the same way. Do not attach it.
 
 **If your account has no long-context window**, that final reading is refused and your debrief carries the facts and
-never the defects. It says so on its face: which model was asked for (`opus[1m]`), and that the provider or account
-behind your credentials refused it. There is nothing to set — which models are used is the plugin's choice, not an
-option, so that every debrief a team produces was judged at the same depth.
+never the defects. It says so on its face: which model was asked for (`opus[1m]` by default), and that the provider or
+account behind your credentials refused it. **Code review model** is what to set: a pinned model id reaches the
+synthesis exactly as written, where `opus` and `sonnet` always gain the suffix. A model without the long window judges
+a refinement but not a delivery, whose trace alone is past such a window.
 
 **Turning it off.** `/plugin` → **deliverer** → **Observe runs**. With it off nothing starts at all: no process, no
 trace and no debrief.
@@ -296,10 +316,11 @@ trace and no debrief.
 ## Costs
 
 `/deliverer:build` runs real models over a whole epic, and each review round is a full review of the change request.
-Every run reports what its reviews spent. If that is more than you want, turn the **code review effort** down; if a
-change is high-stakes, turn it up.
+Each run's debrief says what its reviews spent. If that is more than you want, turn the **code review effort** down; if
+a change is high-stakes, turn it up.
 
-Observation spends models too, on the identity your **environment file** names — see
+Observation spends models too, on the identity your **environment file** names, or your session's if you named none —
+see
 [Observation](#observation). Most of it is the one reading at the end of a run: measured all in at $3.18 to $3.48 for a
 refinement and about $6.70 for a delivery, on four readings of three runs, with one cheap-tier call per dispatch beside
 it. The refinement figure is from runs that sent no questions of fact out; each one a refinement sends is a dispatch
@@ -316,6 +337,10 @@ the very first session on this machine started faster than the setup behind it. 
 has no review tool. The sentence right after it says which case you are in, and they need different things: the setup is
 still running (start another session once it settles), it ran and failed (its own output is immediately above and says
 why), or nothing could start it at all (the plugin looks incompletely installed — reinstall it).
+
+**Reviews are refused, saying the delegated review needs an environment file** — the route is `delegated` and the
+**environment file** option is unset. Name a file, or set the **code review route** back to `in-session`, which needs
+none; then start a new session.
 
 **Reviews are refused, mentioning the environment file** — the path is wrong, the file is unreadable, it is not in
 `.env` format, or everything in it is commented out. Fix the file and start a new session; it is read at session start.

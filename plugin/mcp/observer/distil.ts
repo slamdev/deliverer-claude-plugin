@@ -27,7 +27,16 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { attributionOf, readDispatchRecords, readRecordFile } from "./records.ts";
-import { buildTrace, formatDuration, lineCount, tokenDetail, type Trace } from "./trace.ts";
+import { synthesisModel } from "./judge.ts";
+import { namedModel } from "./model-env.ts";
+import {
+  buildTrace,
+  formatDuration,
+  lineCount,
+  tokenDetail,
+  traceBudgetFor,
+  type Trace,
+} from "./trace.ts";
 import { stageTrace, type StagedTrace } from "./trace-file.ts";
 
 /** The host names the plugin's persistent directory here, and nothing else may. */
@@ -110,6 +119,9 @@ export async function distil(options: DistilOptions): Promise<Distillation> {
     record,
     dispatchRecords: dispatched.records,
     losses: dispatched.losses,
+    // Sized to the window of the synthesis that reads it, whether or not one will: a replay with
+    // nothing judging writes the trace the live observer would (rounds-run-in-session review).
+    budgetChars: traceBudgetFor(namedModel(synthesisModel())),
   });
   if (options.writeWhen !== undefined && !options.writeWhen(trace)) {
     return {
