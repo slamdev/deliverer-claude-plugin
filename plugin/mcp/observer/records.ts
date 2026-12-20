@@ -317,9 +317,15 @@ export interface DispatchSidecar {
    * (rounds-run-in-session ticket 04).
    */
   readonly parentAgentId: string | undefined;
-  /** the model the host says the agent ran on — for a forked skill, its dispatch's */
+  /**
+   * the model the host says the agent ran on — for a forked skill, its dispatch's; absent from the
+   * review fork's sidecar in non-interactive sessions, where `./trace.ts` reads its requests'
+   */
   readonly model: string | undefined;
-  /** whether the host says the agent finished; `undefined` where the sidecar does not say */
+  /**
+   * whether the host says the agent finished; `undefined` where the sidecar does not say, which a
+   * review fork in a non-interactive session never does (the paid build run of 2026-12-20)
+   */
   readonly finished: boolean | undefined;
 }
 
@@ -338,6 +344,14 @@ export interface DispatchRecord {
    * not a dispatch: it is work done inside one, and `./trace.ts` places it under the dispatch its
    * sidecar's `parentAgentId` names. Measured on the prototype's five forked skills, Claude Code
    * 2.1.348 — a claim like every other shape here.
+   *
+   * **The marker is corroboration, never the requirement.** The paid build run of 2026-12-20 —
+   * Claude Code 2.1.311, the harness's non-interactive SDK sessions — wrote the review's fork with
+   * no marker at all, and a sidecar reading only `{"agentType": "general-purpose", "parentAgentId":
+   * …, "spawnDepth": 2, "requestNonInteractive": true, …}`: no `name`, no `model`, no `finished`.
+   * What it did keep is the parent link, and that is enough on its own: `code-reviewer` is denied
+   * `Agent`, so a record started beneath one can only be the forked `code-review` it invokes.
+   * `readDispatchRecords` names such a record `REVIEW_FORK` where no marker named it first.
    */
   readonly forkedSkill: string | undefined;
   readonly file: RecordFile;
@@ -381,7 +395,35 @@ export async function readDispatchRecords(recordPath: string): Promise<{
       file,
     });
   }
-  return { records, losses };
+  return { records: withReviewForks(records), losses };
+}
+
+/** The skill `code-reviewer` forks, and the only one it can: it is denied `Agent`. */
+export const REVIEW_FORK = "code-review";
+
+/**
+ * Every record started beneath a `code-reviewer` dispatch named the review's fork, marker or not
+ * (the paid build run of 2026-12-20; `DispatchRecord.forkedSkill` has the measurement).
+ *
+ * Read off the parent's own sidecar in this same directory, so the link rests on the host's
+ * `parentAgentId` and the agent type it recorded for that parent — nothing the fork itself said.
+ * A record a marker already named keeps that name, and a record whose parent is anything other
+ * than `code-reviewer` is left exactly as read: no other agent of this plugin forks a skill, so
+ * nothing else is guessed at.
+ */
+function withReviewForks(records: readonly DispatchRecord[]): readonly DispatchRecord[] {
+  const reviewers = new Set(
+    records
+      .filter((it) => bareAgentName(it.sidecar?.agentType ?? "") === "code-reviewer")
+      .map((it) => it.agentId),
+  );
+  return records.map((record) => {
+    const parent = record.sidecar?.parentAgentId;
+    if (record.forkedSkill !== undefined || parent === undefined || !reviewers.has(parent)) {
+      return record;
+    }
+    return { ...record, forkedSkill: REVIEW_FORK };
+  });
 }
 
 async function readSidecar(

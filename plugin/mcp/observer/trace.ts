@@ -280,13 +280,17 @@ export interface TraceDispatch {
  */
 export interface TraceForkedSkill {
   readonly agentId: string;
-  /** the skill the host's marker names */
+  /** the skill the host's marker names, or `REVIEW_FORK` where its parent link alone named it */
   readonly skillName: string;
   /** the agent the forked skill's sidecar names as its parent, as written */
   readonly parentAgentId: string | undefined;
   /** the ordinal of the dispatch that agent is, or `undefined` where none of this record's is */
   readonly parentOrdinal: number | undefined;
-  /** the forked skill's own model, off its sidecar, which is the dispatch's */
+  /**
+   * the forked skill's own model, off its sidecar, which is the dispatch's — or, where the sidecar
+   * names none, the model its own requests were served by (the paid build run of 2026-12-20: the
+   * review fork's sidecar carried no `model`, and its assistant entries said `claude-sonnet-5-5`)
+   */
   readonly model: string | undefined;
   readonly finished: boolean | undefined;
   readonly recordPath: string;
@@ -870,7 +874,8 @@ function forkedSkillsOf(
       skillName,
       parentAgentId,
       parentOrdinal: parent?.ordinal,
-      model: record.sidecar?.model,
+      model:
+        record.sidecar?.model ?? [...usages.values()].map((it) => it.model).find(isString),
       finished: record.sidecar?.finished,
       recordPath: record.file.path,
       entryCount: entries.length,

@@ -42,6 +42,7 @@ import {
   objectField,
   PLUGIN_NAME,
   requestUsage,
+  REVIEW_FORK,
   stringField,
   totalTokens,
   type DispatchRecord,
@@ -163,7 +164,11 @@ export interface InSessionRound {
   readonly status: string | undefined;
   /** the forked skills beneath that dispatch — one, or two where the review was invoked again */
   readonly forkedSkills: number;
-  /** how many of those the host does not say finished */
+  /**
+   * how many of those the host says did not finish — a sidecar that does not say is not counted,
+   * because the review fork's never does in a non-interactive session (the paid build run of
+   * 2026-12-20), and every such round would otherwise read as cut short
+   */
   readonly unfinishedForkedSkills: number;
   /** the forked skills' own models, off their sidecars, which are the dispatch's */
   readonly models: readonly string[];
@@ -1219,9 +1224,6 @@ function roundsOf(
   return rounds;
 }
 
-/** The skill an in-session round forks, as the host's marker names it. */
-const REVIEW_SKILL = "code-review";
-
 /** The five words `code-reviewer`'s report may end a round on, as `plugin/agents/code-reviewer.md`
  *  lists them. Two of them are two words, which is why this is a list and not a token. */
 const REPORT_STATUSES = ["completed", "failed", "cancelled", "unknown id", "not started"];
@@ -1249,7 +1251,7 @@ function withInSessionRounds(
   for (const dispatch of dispatches) {
     if (bareAgentName(dispatch.agentType) !== "code-reviewer") continue;
     const own = forkedSkills.filter(
-      (it) => it.parentOrdinal === dispatch.ordinal && it.skillName === REVIEW_SKILL,
+      (it) => it.parentOrdinal === dispatch.ordinal && it.skillName === REVIEW_FORK,
     );
     const report = reportText(dispatch.reportInFull);
     if (own.length === 0 && !/(?:^|\s)route:[\s`*]*in-session\b/.test(report)) continue;
@@ -1269,7 +1271,7 @@ function withInSessionRounds(
       startedAt: dispatch.startedAt,
       status,
       forkedSkills: own.length,
-      unfinishedForkedSkills: own.filter((it) => it.finished !== true).length,
+      unfinishedForkedSkills: own.filter((it) => it.finished === false).length,
       models: [...new Set(own.map((it) => it.model).filter((it) => it !== undefined))],
       tokens: own.reduce((total, it) => addTokens(total, it.tokens), totalTokens([])),
       spend: own.reduce((total, it) => addPricing(total, it.spend), NOTHING_PRICED),
