@@ -288,3 +288,8 @@ measured to accept every comment and silently drop its anchoring.
   in-session round's off its fork's records.
 - `code-reviewer`'s report shape — `route:` added, `review_id:` delegated-only — was settled while writing this spec,
   not in the grilling; it is the smallest shape that keeps the build skill's stage logic unchanged.
+- The observer's synthesis does not take `code_review_model` verbatim after all, settled in the code review of this
+  spec's change: it widens `opus` and `sonnet` to their `[1m]` forms and sizes the trace budget to the model it ends
+  up on. Every measured build run's trace overflows a bare alias's window even at the excerpt floor, and an owner on
+  the in-session route cannot set `opus[1m]` without failing every round, so taken verbatim the option would leave a
+  default install with no build debrief and no setting that restores one.
