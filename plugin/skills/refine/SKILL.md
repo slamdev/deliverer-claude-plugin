@@ -70,9 +70,8 @@ only — the brief, and the glossary entries and ADRs stage 1 lands, are yours t
 1. **Grill the idea.** Call the Skill tool twice — `mattpocock-skills:grilling` and `mattpocock-skills:domain-modeling`
    — and run the grilling with domain-modeling alongside, so terms and decisions land in the project's glossary and
    ADRs as they crystallise. When either skill is missing, report that and stop: the interview is theirs to run. They
-   own it except for how a question reaches the human (**Asking**) and how a question of fact is settled (**Sweeps**).
-   The first question round states that an epic delivers into one repository, as the glossary bounds it, and carries
-   the pull question where there is one.
+   own it except for how a question of fact is settled (**Sweeps**). The first question round states that an epic
+   delivers into one repository, as the glossary bounds it, and carries the pull question where there is one.
 
    Before each question round, take every question on the **frontier** through:
    1. **Sort it.** A decision is the human's and goes toward the round. A question of fact meets the mechanical bar: a
@@ -83,7 +82,8 @@ only — the brief, and the glossary entries and ADRs stage 1 lands, are yours t
    2. **Hold it or ask it.** A decision that turns on a sweep in flight — one you cannot ask well without what that
       sweep is out to find, its premise included — is held until the sweep lands. Every other question goes into the
       round now: a sweep holds only the questions it touches.
-   3. **Ask the round** (**Asking**). Where the holds emptied it, end your turn and wait for the sweep instead.
+   3. **Ask the round**: every question the holds left on the frontier, sent to the human in one message, for one
+      wait. Where the holds emptied it, end your turn and wait for the sweep instead.
 
    **A sweep that lands releases what it held** into the next round, each premise corrected where its facts changed it.
    A decision already settled on a premise those facts undercut goes back to the human as a **fork**, saying what
@@ -103,8 +103,8 @@ only — the brief, and the glossary entries and ADRs stage 1 lands, are yours t
    issue tracker, and its report raises the **fork**s its reading forced — among them each decision a killed **claim**
    took down. Every report goes through **one report, one question round, one put-back**:
    1. keep the spec location it names;
-   2. close every fork it raises with the human in one question round (**Asking**), saying what the writer found. The
-      forks one report raises are a single set, held the moment it lands;
+   2. close every fork it raises with the human in one question round (stage 1's **Ask the round**), saying what the
+      writer found. The forks one report raises are a single set, held the moment it lands;
    3. put the stage back once, carrying every answer as the human gave it — the option picked and any free text, quoted
       — to the writer continued, or cold where it is no longer addressable. The put-back is what writes the answer into
       the published spec, the only record stage 4 reads;
@@ -123,24 +123,6 @@ only — the brief, and the glossary entries and ADRs stage 1 lands, are yours t
 6. **Hand the epic over**: report as **What to report** has it, closing on the call that delivers it,
    `/deliverer:build <epic location>` — the location where the spec and its tickets sit together, as the project's
    conventions have it.
-
-## Asking
-
-Every question you put to the human — the grilling's, and the forks a writer's report raises — is **written, then
-picked**, both in the same turn. The tool's fields are too narrow to carry a question, so the text carries it and the
-tool takes the answer:
-
-1. **Written.** The whole question round as text first, in grilling's numbered format: each question's title; a body
-   with the context the human needs to decide — what raised it, what hangs on it; every plausible answer with what
-   follows from choosing it; and your recommended answer.
-2. **Picked.** Then `AskUserQuestion` on the same round, as the answer pad: each question named by its number and
-   title, each option a short label pointing back at an answer the text spelled out (`Q2 · B: one queue per tenant`),
-   your recommended answer first. An open-ended question gets its plausible answers as options, and the free-text
-   escape carries anything else.
-
-One call holds four questions, and a round often holds more: spread the round across as many calls as it needs, all
-sent in the same message before any answer is waited on. The whole frontier reaches the human at once, for one wait.
-Every call points back into the one text at the head of the round.
 
 ## Sweeps
 
