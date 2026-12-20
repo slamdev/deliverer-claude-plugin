@@ -19,7 +19,8 @@ them. Settled in `../spec.md` § The observer. The record shape below was measur
 - [x] Its status is the `status:` word of `code-reviewer`'s report, verbatim; its spend is the fork's tokens priced
       from the existing rates table and labelled an estimate; its model is the fork's.
 - [x] A run's round list holds both kinds, each naming its route; delegated rounds read exactly as before.
-- [x] Nothing of the review's text or findings reaches the **trace** or the debrief (ADR-0018).
+- [x] Nothing of the review's text or findings reaches the debrief (ADR-0018); the trace excerpts the round as it does
+      every dispatch, with the report's body withheld.
 - [ ] Replaying the records of an in-session build run (CONTRIBUTING § Replaying a run's records) — ticket 02's
       end-to-end run will do — produces a debrief listing its rounds as above; replaying a delegated run's records
       produces the same debrief as before.

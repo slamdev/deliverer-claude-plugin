@@ -231,8 +231,10 @@ measured to accept every comment and silently drop its anchoring.
   last poll's word. Its spend is the fork's tokens priced from the observer's existing rates table, labelled as an
   estimate. Its model is the fork's.
 - A run's round list holds both kinds, each saying its route. The delegated reading is unchanged.
-- Nothing of the review's prose or its findings reaches the trace or the debrief (ADR-0018); the report is read for its
-  status line only.
+- Nothing of the review's prose or its findings reaches the debrief (ADR-0018); the report is read for its status line
+  only. The trace excerpts a `code-reviewer` dispatch the way it excerpts every dispatch, as ADR-0018 has it carry
+  what the records carried, so the findings reach it through that dispatch and the fix wave alike; only the report's
+  body is withheld from the trace and the dispatch notes on the in-session route.
 
 ### Documents
 
@@ -248,7 +250,7 @@ measured to accept every comment and silently drop its anchoring.
   comments — and never the shape of a function or the wording of an internal step.
 - **Replaying a run's records** (CONTRIBUTING § Replaying a run's records) is the seam for the observer. A run's records
   holding an in-session round must replay into a trace and a debrief that list that round with its route, its
-  status word and an estimated spend, and carry none of its prose; a run's records holding delegated rounds must replay
+  status word and an estimated spend, with none of its prose in the debrief; a run's records holding delegated rounds must replay
   exactly as before. The prototype's records show the shape but belong to no build run, so the check runs on the first
   real in-session build run's records.
 - **The scripted backend** (CONTRIBUTING § What CI does not check) is the seam for the delegated route. Its lifecycle
