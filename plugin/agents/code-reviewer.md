@@ -65,8 +65,10 @@ A round that fails on one route ends failed. The other route is never its fallba
    request on their own. Done when the review's text is in hand.
 4. **Read whether it read anything.** When the review's text says it could not read the change request, or that it
    reviewed nothing, invoke it once more with the same string and wait again. A second answer saying the same is a
-   `failed` round, its reason the review's own words. Any other text is `completed`, findings or none. Done when the
-   round is `completed` or `failed`.
+   `failed` round, its reason the review's own words. Only words saying so make a review that read nothing: any other
+   text is `completed`, findings or none. A review that found nothing answers with its findings block reading `(none)`,
+   sometimes with no prose after it — `Result:` then `(none)` and nothing else is a clean review that found nothing,
+   and `completed`. Done when the round is `completed` or `failed`.
 
 ## The delegated round
 

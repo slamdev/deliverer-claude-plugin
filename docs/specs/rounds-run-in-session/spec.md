@@ -284,8 +284,9 @@ measured to accept every comment and silently drop its anchoring.
   $0.34–0.42 at list rates, and the dispatch around it $0.07–0.19. The dispatch refused `model: opus[1m]` with an input
   validation error. Model-invoked reviews are marked non-interactive and left the remembered `/code-review` defaults
   untouched. One review hit a transient forge 503, said it reviewed nothing, and its skill call still succeeded.
-- The end-to-end harness's build run, 2026-12-20, two fixtures, non-interactive sessions whose records carry version
-  2.1.311: the review's fork wrote no `forked-skill.marker.json`, and its sidecar held only `agentType:
+- The end-to-end harness's build runs, 2026-12-20, two fixtures each, non-interactive sessions whose records carry
+  version 2.1.311 and then, once the harness's SDK pin was raised to the plugin's minimum, 2.1.348: on both, the
+  review's fork wrote no `forked-skill.marker.json`, and its sidecar held only `agentType:
   general-purpose`, `parentAgentId`, `spawnDepth: 2` and the request flags — no `name`, `model` or `finished`. Its
   model, `claude-sonnet-5-5`, was on its own assistant entries. The observer and the harness therefore recognise a
   fork by its parent link alone: `code-reviewer` is denied `Agent`, so a record beneath one is the review's fork. The
@@ -302,3 +303,7 @@ measured to accept every comment and silently drop its anchoring.
   up on. Every measured build run's trace overflows a bare alias's window even at the excerpt floor, and an owner on
   the in-session route cannot set `opus[1m]` without failing every round, so taken verbatim the option would leave a
   default install with no build debrief and no setting that restores one.
+- On 2.1.311, older than the README's minimum, the review took `--include-nits` for part of its target; on 2.1.348 it
+  parsed. On 2.1.348 a review that found nothing on a clean diff answered `Result:` and `(none)` with no prose after
+  it, and one `code-reviewer` read that as a review that read nothing and failed both its rounds; its instructions now
+  name that answer as a clean `completed` round.
