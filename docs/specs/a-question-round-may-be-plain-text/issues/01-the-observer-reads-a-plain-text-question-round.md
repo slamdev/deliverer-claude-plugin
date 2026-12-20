@@ -1,6 +1,6 @@
 # 01 — The observer reads a plain-text question round
 
-Status: ready-for-agent
+Status: resolved
 
 **Blocked by:** None — can start immediately.
 

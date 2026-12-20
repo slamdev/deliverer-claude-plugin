@@ -1,6 +1,6 @@
 # 02 — Refine asks the model's way, and the harness answers prose
 
-Status: ready-for-agent
+Status: resolved
 
 **Blocked by:** 01.
 
@@ -65,11 +65,11 @@ and covers stories 1–7, 20–26, 28 and 30.
       responder and the put-back bench describe what is now true.
 - [x] `(cd plugin/mcp && npm run typecheck && npm run lint)` and `(cd e2e-tests && npm run typecheck && npm run lint)`
       pass.
-- [ ] **The refine happy-path end-to-end test, run by hand and paid**, passes once.
+- [x] **The refine happy-path end-to-end test, run by hand and paid**, passes once.
   - If it asked only through the tool, it is run a second time.
   - If neither run asked in text, the text path is recorded here as unproven. There is no third run.
   - This ticket's comments record each run's cost and how many rounds it answered by each path.
-- [ ] **Where a paid run asked in text:**
+- [x] **Where a paid run asked in text:**
   - its record replays into a debrief that counts those rounds as asked in text;
   - 01's waiting walk, run on a prefix of that record ending on a prose question round, holds.
 
@@ -155,3 +155,43 @@ and no paid run was made.
   any free text". The review held that the old phrase belonged to the answer pad this ticket removed, which overrides
   the answer given to the skill review's fourth finding above. Stage 1's third step is now worded **Ask the round.**,
   as its two sibling steps are.
+
+**The paid run's record, replayed and walked (2026-12-20).** Run directory
+`refine-typescript-library-2026-12-20T19-21-35-IX7qcA`, orchestrator record `f7cfd678-78c4-4c17-ad39-f00730c9c318` (381
+entries, 3 dispatch records). Both checks ran the integration branch's observer, at the review fixes (`f1a517f`), with
+`CLAUDE_PLUGIN_DATA` under `/tmp/qr-plain-text/paid/`.
+
+- **Replay** (`node plugin/mcp/observer/debrief.ts <record>`, nothing judging) exits 0. The run is entries 5–381:
+  16m10s, 3 dispatches, `finished`. The debrief reads "question rounds put to the human — 5, all asked in text", with
+  15s of answer wait, 0 typed turns and 0ms idle, which matches the live observer's own debrief. The trace header reads
+  `5, all asked in text`. Each round has a `question … asked in text` line with no excerpt and an `answered` line
+  carrying its wait (6s, 2s, 2s, 2s, 1s).
+- **No word of a round in the debrief.** Its 12 fenced quotations are all the plugin's machinery: skill and model names,
+  the slug, the trace's path, and the debrief's own wording about pricing and the plugin commit. Every 24-character
+  window of the five asking turns' prose and of the five typed answers was looked for in it: 2,298 windows, 0 found.
+- **The waiting walk** (CONTRIBUTING's plain-text bullet) ran the live loop in-process with nothing judging, under
+  `TICK_MS=200`, `REFRESH_MS=1000`, `IDLE_MS=4000`, `SETTLE_MS=4000`, `AFTER_FINALISE_MS=3000` and `WAITING_MS=1e12`.
+  The copy was cut at entry 183, just after round 3's turn end at 182. After 20s (five idle bounds) the marker read
+  `watching`, `.announce/` was empty, and the debrief was not final and counted 3 rounds, all asked in text. Fed a
+  `Stop` payload, `hooks/observe-run.sh` printed 0 bytes and started nothing. Entries 184–186, the typed answer, were
+  then appended. The debrief was rewritten within 2.5s, with round 3 answered and answer wait going from 8s to 11s.
+  Entries 187–208, the run's next work, were appended after that, and the loop was still `watching` with nothing
+  announced. Nothing was cut from this copy: no typed turn falls between the run's last own signal and the round.
+
+**The paid run (2026-12-20), one run, so no second one.** `node --test --test-name-pattern='\(typescript-library\)$'
+tests/refine-happy-path.test.ts` from `e2e-tests/`, against the integration branch at the review fixes (`f1a517f`, a
+clean tree): the in-repository fixture only, since the text path does not depend on where the fixture keeps its
+tracker. `pass 1, fail 0`. The throwaway repository was deleted on the pass.
+
+- **Cost:** 16m 14s and $4.98 for the run, of which the responder $0.10, against the $40 ceiling, plus $0.24 for the
+  verifier. That is one reading, below the 2026-09-13 pair's $9.80 and $12.40, and inside the spread CONTRIBUTING
+  records for this fixture, so it is no evidence of a saving.
+- **Rounds by path:** 5 question rounds answered, all 5 asked in text and none through the tool (0 questions). 0 turn
+  ends that asked nothing, and no fallback.
+- **In flight, read live:** the stream delivered 6 `background_tasks_changed` events (at most 1 dispatch in flight at
+  once), 5 `task_started` and 5 `task_notification`. That settles the item listed above as not yet observed: the
+  events reach the stream by default.
+- **The verifier** passed the spec and its five tickets over 53 stories. The live observer's debrief agrees with the
+  replay above: "question rounds put to the human — 5, all asked in text".
+- Not shown by this run: a put-back continue in the stream, since this run raised no fork, and a run that mixes the two
+  forms.

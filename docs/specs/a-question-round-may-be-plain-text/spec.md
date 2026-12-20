@@ -1,6 +1,6 @@
 # A question round may be plain text
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 
