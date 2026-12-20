@@ -284,6 +284,13 @@ measured to accept every comment and silently drop its anchoring.
   $0.34–0.42 at list rates, and the dispatch around it $0.07–0.19. The dispatch refused `model: opus[1m]` with an input
   validation error. Model-invoked reviews are marked non-interactive and left the remembered `/code-review` defaults
   untouched. One review hit a transient forge 503, said it reviewed nothing, and its skill call still succeeded.
+- The end-to-end harness's build run, 2026-12-20, two fixtures, non-interactive sessions whose records carry version
+  2.1.311: the review's fork wrote no `forked-skill.marker.json`, and its sidecar held only `agentType:
+  general-purpose`, `parentAgentId`, `spawnDepth: 2` and the request flags — no `name`, `model` or `finished`. Its
+  model, `claude-sonnet-5-5`, was on its own assistant entries. The observer and the harness therefore recognise a
+  fork by its parent link alone: `code-reviewer` is denied `Agent`, so a record beneath one is the review's fork. The
+  marker corroborates where it is written; the model falls back to the fork's own entries, and its finish is not
+  required.
 - The review sometimes runs a second pass after its first summary and posts a late finding. A round's comment count
   can therefore grow after its text first appears; the fix wave runs after the dispatch returns, so it sees them all.
 - Dropping the `spend:` line loses nothing: the observer reads a delegated round's spend off its polls, and an
