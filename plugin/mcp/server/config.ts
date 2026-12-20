@@ -242,8 +242,11 @@ const raw = (env: NodeJS.ProcessEnv, key: string): string | null => {
 function loadClaudeEnv(path: string | null): {
   env: Record<string, string>;
   error: string | null;
-  /** true when no file was named at all — refused at start, but no startup defect */
-  absent?: boolean;
+  /**
+   * `unset` when no file was named at all — refused at start, but no startup defect; `unusable`
+   * when one was named and is a defect; `usable` when its variables are `env`
+   */
+  kind: "usable" | "unset" | "unusable";
 } {
   const file = path === null ? "" : path.trim();
   if (file === "") {
@@ -255,7 +258,7 @@ function loadClaudeEnv(path: string | null): {
         `identity it must run as and none will be started. Set that option to a file in .env ` +
         `format carrying the credentials the delegated review should run under, or set ` +
         `code_review_route to in-session, which needs no file.`,
-      absent: true,
+      kind: "unset",
     };
   }
 
@@ -270,6 +273,7 @@ function loadClaudeEnv(path: string | null): {
         `could not be read, so no review can be given the environment the owner configured and ` +
         `none will be started: ${(error as Error).message}. Point that option at a readable file ` +
         `in .env format.`,
+      kind: "unusable",
     };
   }
 
@@ -284,6 +288,7 @@ function loadClaudeEnv(path: string | null): {
         `not in .env format, so no review can be given the environment the owner configured and ` +
         `none will be started: ${(error as Error).message}. Every line must be blank, a "#" ` +
         `comment, or KEY=value.`,
+      kind: "unusable",
     };
   }
 
@@ -295,10 +300,11 @@ function loadClaudeEnv(path: string | null): {
         `assigns no variables, so it would change nothing about the review it was configured for ` +
         `and no review will be started. Put the variables the review needs in it — at least the ` +
         `credentials it runs under.`,
+      kind: "unusable",
     };
   }
 
-  return { env: variables, error: null };
+  return { env: variables, error: null, kind: "usable" };
 }
 
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ReviewConfig {
@@ -309,7 +315,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ReviewConfi
   if (effortTierError !== null) warnings.push(effortTierError);
 
   const claude = loadClaudeEnv(raw(env, CLAUDE_ENV_FILE_ENV));
-  if (claude.error !== null && claude.absent !== true) warnings.push(claude.error);
+  if (claude.error !== null && claude.kind === "unusable") warnings.push(claude.error);
 
   const backendRaw = raw(env, BACKEND_ENV);
   const backend = backendRaw === null || backendRaw === "" ? DEFAULT_BACKEND : backendRaw;

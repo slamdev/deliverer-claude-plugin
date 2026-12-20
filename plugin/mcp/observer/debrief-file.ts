@@ -710,16 +710,17 @@ export function renderDebrief(input: DebriefInput): string {
   );
   bullet(out, "wall clock", wallClockLine(facts));
   bullet(out, "dispatches", `${facts.dispatches.length} — ${dispatchTally(facts.dispatches)}`);
-  bullet(out, "rounds", roundsLine(facts.rounds));
-  const mixed = new Set(facts.rounds.map((it) => it.route)).size > 1;
+  const routes = routesOf(facts.rounds);
+  bullet(out, "rounds", roundsLine(facts.rounds, routes));
+  const nameDelegatedRoute = routes.delegated && routes.inSession;
   for (const round of facts.rounds) {
     subBullet(
       out,
-      round.route === "in-session" ? inSessionRoundLine(round) : roundLine(round, mixed),
+      round.route === "in-session" ? inSessionRoundLine(round) : roundLine(round, nameDelegatedRoute),
     );
   }
   bullet(out, "how the run ended", facts.ending.line);
-  bullet(out, "the run's spend", spendLine(facts));
+  bullet(out, "the run's spend", spendLine(facts, routes));
   bullet(out, "what this observation cost", costLine(judging));
   // Only where a note was actually attempted, so a facts-only replay is byte for byte ticket 03's
   // and a run that died before dispatching anything says nothing about notes it never owed.
@@ -1104,6 +1105,19 @@ function wallClockLine(facts: RunFacts): string {
   );
 }
 
+/** Which routes the run's rounds took, read once and handed to every line that words by them. */
+interface RoundRoutes {
+  readonly delegated: boolean;
+  readonly inSession: boolean;
+}
+
+function routesOf(rounds: readonly RunRound[]): RoundRoutes {
+  return {
+    delegated: rounds.some((it) => it.route === "delegated"),
+    inSession: rounds.some((it) => it.route === "in-session"),
+  };
+}
+
 /** A dispatch count counts dispatches. Thirteen dispatches leave 26 files, and files are not it. */
 function dispatchTally(dispatches: readonly TraceDispatch[]): string {
   const byAgent = new Map<string, number>();
@@ -1114,12 +1128,11 @@ function dispatchTally(dispatches: readonly TraceDispatch[]): string {
   return tally === "" ? "none" : tally;
 }
 
-function roundsLine(rounds: readonly RunRound[]): string {
+function roundsLine(rounds: readonly RunRound[], routes: RoundRoutes): string {
   if (rounds.length === 0) {
     return "0 — no review round was started, which is what a refinement looks like";
   }
-  const delegated = rounds.some((it) => it.route === "delegated");
-  const inSession = rounds.some((it) => it.route === "in-session");
+  const { delegated, inSession } = routes;
   return (
     `${rounds.length} started, ending ${rounds.map((it) => it.status ?? "unreported").join(", ")}` +
     (!delegated
@@ -1189,7 +1202,7 @@ function inSessionRoundLine(round: InSessionRound): string {
  * document that says on its face it carries neither, so `RunRound.lastPollError` is already the
  * observer's own words about that answer rather than the answer (ADR-0018).
  */
-function roundLine(round: DelegatedRound, mixed: boolean): string {
+function roundLine(round: DelegatedRound, nameDelegatedRoute: boolean): string {
   const spend =
     round.costUsd === undefined
       ? "spend unknown — no poll of it came back carrying one"
@@ -1198,7 +1211,7 @@ function roundLine(round: DelegatedRound, mixed: boolean): string {
   return (
     // Named only beside an in-session round: alone, a review id and calls to the review tools say
     // the route already, and a delegated-only run replays byte for byte as before (ticket 04).
-    (mixed ? "delegated, " : "") +
+    (nameDelegatedRoute ? "delegated, " : "") +
     `\`${round.reviewId}\` — **${round.status ?? "no poll ever reported a status"}**` +
     (round.reason === "" ? "" : `, reason: ${round.reason}`) +
     `; ${plural(round.polls, "call", "calls")} to the review tools, in ${round.where.join(" and ")}` +
@@ -1238,10 +1251,9 @@ function roundLine(round: DelegatedRound, mixed: boolean): string {
  * printed only where a round of its route ran, so a run of delegated rounds reads exactly as it
  * did.
  */
-function spendLine(facts: RunFacts): string {
+function spendLine(facts: RunFacts, routes: RoundRoutes): string {
   const { spend, ownSpend } = facts;
-  const delegated = facts.rounds.some((it) => it.route === "delegated");
-  const inSession = facts.rounds.some((it) => it.route === "in-session");
+  const { delegated, inSession } = routes;
   const dollars =
     spend.usd === undefined
       ? `**In dollars: unknown.** Nothing in this run could be priced — unknown is the honest ` +
