@@ -55,8 +55,8 @@ You are needed for the conversation at the start and the merge at the end. Every
 - **Node.js** 22.18+ or 23.6+, and **npm**, on your `PATH`
 - a **git repository with a remote**, and the CLI for your forge authenticated (`gh` for GitHub, `glab` for GitLab) —
   the plugin works through change requests, so it has to be able to open and comment on them
-- a **credentials file** for the code review (see [Configuration](#configuration)) — this one is required, and no review
-  runs without it
+- a **credentials file** only if you choose the `delegated` review route (see [Configuration](#configuration)) — the
+  default route reviews as the session you already have
 
 ## Install
 
@@ -70,8 +70,8 @@ You are needed for the conversation at the start and the merge at the end. Every
    The plugin depends on [`mattpocock-skills`](https://github.com/mattpocock/skills), which Claude Code installs
    alongside it.
 
-2. **Point the plugin at credentials.** Claude Code asks for the plugin's options when you enable it, and you can
-   change them later from `/plugin`. The one that must be set is the **environment file** — see below.
+2. **Look over the options.** Claude Code asks for the plugin's options when you enable it, and you can change them
+   later from `/plugin`. Every one has a working default or may stay unset — see below.
 
 3. **Give it a few seconds.** The first time on a new machine, the plugin sets itself up in the background — from the
    session you installed in, or from the next one you start, whichever comes first. If a review fails before that
@@ -94,9 +94,10 @@ write `GLOSSARY.md` and nothing else, so move it — `git mv CONTEXT.md GLOSSARY
 
 Set these from `/plugin` → **deliverer**.
 
-**Environment file** — _required, no default._ Path to a file in `.env` format holding the credentials every model
-call the plugin makes runs under — each code review, and the observation of each run. Read once when a session starts,
-so an edit takes effect in your next session.
+**Environment file** — _optional, no default._ Path to a file in `.env` format holding the credentials the
+`delegated` review and the observation of each run make their model calls under. The `in-session` route never reads
+it. Read once when a session starts, so an edit takes effect in your next session. See
+[The environment file](#the-environment-file).
 
 **Code review route** — _default `in-session`._ How each review round runs.
 
@@ -130,9 +131,9 @@ model on the `in-session` one.
 
 ### The environment file
 
-Each review runs as its own Claude agent, and so does each reading an observation makes; this file is how they log in.
-One `KEY=value` per line; blank lines and `#` comments are fine. Put in whatever authenticates Claude Code for you, for
-example:
+A `delegated` review runs as its own Claude agent, and so does each reading an observation makes; this file is how
+they log in. An `in-session` review needs none: it runs as your session. One `KEY=value` per line; blank lines and `#`
+comments are fine. Put in whatever authenticates Claude Code for you, for example:
 
 ```
 CLAUDE_CODE_OAUTH_TOKEN=...
@@ -141,10 +142,12 @@ CLAUDE_CODE_OAUTH_TOKEN=...
 or an API key, or the variables for Bedrock or Vertex if that is how you are set up. Keep the file out of version
 control — it holds a credential.
 
-If the file is missing, unreadable, not in `.env` format, or assigns nothing, every review is refused with a message
-saying exactly that, rather than quietly running as whatever identity happened to be lying around. An observation is
-not refused: it falls back to whatever the process it was started in authenticates with, and its debrief says the file
-you named could not be used and why.
+Leave it unset and nothing changes on the `in-session` route. On the `delegated` route every review is then refused
+with a message saying that route needs an environment file and naming the option — and so is every review whose file
+is unreadable, not in `.env` format, or assigns nothing — rather than quietly running as whatever identity happened to
+be lying around. An observation is never refused: with no file named, or one it cannot use, it runs on whatever the
+process it was started in authenticates with, and its debrief says the file was not named, or could not be used and
+why.
 
 ### Claude Code's own settings
 
@@ -260,11 +263,12 @@ notes of a few tens, and a trace that is nearly all of it — between 100 KB and
 and bounded: the trace is built to a 600,000-character budget however long the run was. They stay until you delete
 them yourself.
 
-**What it costs.** Observation calls models of its own, and they run under the **environment file you named above** —
-the same one each code review runs under. Where that file is what your own session authenticates with, which is the
-usual case, the observation draws on the same account your run does, so on a subscription your run and its observer can
-compete for the same rate limit; where it names another identity, that is the one the observation spends on, and the
-debrief says so. There is no back-off. It makes two kinds of call:
+**What it costs.** Observation calls models of its own, and they run under the **environment file** if you named one —
+the same one a `delegated` review runs under — or else on the environment the run was started in. Where that is what
+your own session authenticates with, which is the usual case, the observation draws on the same account your run does,
+so on a subscription your run and its observer can compete for the same rate limit; where the file names another
+identity, that is the one the observation spends on, and the debrief says so. There is no back-off. It makes two kinds
+of call:
 
 - **One per dispatch, on a cheap tier**, the moment that dispatch finishes. A dispatch is one agent your run sent off:
   one stage's work, or one question of fact a refinement's interview sent out to be answered — either kind counts, and
@@ -314,7 +318,8 @@ trace and no debrief.
 Each run's debrief says what its reviews spent. If that is more than you want, turn the **code review effort** down; if
 a change is high-stakes, turn it up.
 
-Observation spends models too, on the identity your **environment file** names — see
+Observation spends models too, on the identity your **environment file** names, or your session's if you named none —
+see
 [Observation](#observation). Most of it is the one reading at the end of a run: measured all in at $3.18 to $3.48 for a
 refinement and about $6.70 for a delivery, on four readings of three runs, with one cheap-tier call per dispatch beside
 it. The refinement figure is from runs that sent no questions of fact out; each one a refinement sends is a dispatch
@@ -331,6 +336,10 @@ the very first session on this machine started faster than the setup behind it. 
 has no review tool. The sentence right after it says which case you are in, and they need different things: the setup is
 still running (start another session once it settles), it ran and failed (its own output is immediately above and says
 why), or nothing could start it at all (the plugin looks incompletely installed — reinstall it).
+
+**Reviews are refused, saying the delegated review needs an environment file** — the route is `delegated` and the
+**environment file** option is unset. Name a file, or set the **code review route** back to `in-session`, which needs
+none; then start a new session.
 
 **Reviews are refused, mentioning the environment file** — the path is wrong, the file is unreadable, it is not in
 `.env` format, or everything in it is commented out. Fix the file and start a new session; it is read at session start.

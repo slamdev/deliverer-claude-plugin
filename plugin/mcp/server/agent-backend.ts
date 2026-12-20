@@ -65,8 +65,8 @@
  * below carries that pointer.
  *
  * **How the review is authenticated.** Nothing here reads, forwards or names a credential. The
- * plugin's `code_review_claude_env_file` option — required — names a `.env` file, `./config.ts`
- * parses it, and its variables are layered over this process's own environment for the SDK
+ * plugin's `code_review_claude_env_file` option names a `.env` file — optional, but this route
+ * refuses to start without one — `./config.ts` parses it, and its variables are layered over this process's own environment for the SDK
  * subprocess. That is the whole mechanism. The alternative it replaced — copying a fixed set of
  * `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_*` variables through the MCP configuration — made the
  * plugin quietly single-provider and gave an owner authenticated any other way no way in.

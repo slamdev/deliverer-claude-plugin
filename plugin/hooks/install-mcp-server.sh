@@ -34,14 +34,14 @@
 # hook CAN read that way is a switch whose default is on, where absence is the answer rather than a
 # gap: `hooks/observe-run.sh` reads exactly one, and nothing here does.
 #
-# ONE EXCEPTION to that rule, and it is an option's own `required` (one-environment-file ticket 02).
-# A required option has no manifest default to sit at, it is saved whenever it is set at all, and the
-# plugin refuses every review while it is not — so on any machine where the plugin works,
-# `CLAUDE_PLUGIN_OPTION_CODE_REVIEW_CLAUDE_ENV_FILE` is in the environment, and it was verified
-# present in a live observer's. `mcp/observer/model-env.ts` reads exactly that one and records the
-# same reasoning at the read: the observation is launched by a hook and never by the MCP
-# configuration, so the `env` map above never reaches it, and the option it needs is the one option
-# that cannot be absent. The rule stands unchanged for every other option, and for this hook.
+# ONE EXCEPTION to that rule, and it is that an option has NO manifest default (one-environment-file
+# ticket 02; rounds-run-in-session ticket 03). The environment file's option declares none, so its
+# variable is never missing because a default was sitting in its place: present means the owner named
+# a file, absent means they named none — and "none" is itself the answer, since the option is
+# optional and the observation then runs on the environment it inherited. `mcp/observer/model-env.ts`
+# reads exactly that one and records the same reasoning at the read: the observation is launched by
+# a hook and never by the MCP configuration, so the `env` map above never reaches it. The rule stands
+# unchanged for every other option, and for this hook.
 set -uo pipefail
 
 # Derived from this script's own location, not from `CLAUDE_PLUGIN_ROOT`: that variable is guaranteed
