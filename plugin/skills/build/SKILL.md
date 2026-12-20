@@ -290,8 +290,8 @@ the code** is the one to trust:
 The report then carries:
 
 - the change request's URL, and whether it ended draft or ready
-- how many tickets were implemented, and how many rounds completed — with the reason each round that did not complete
-  ended on, so the count says why the rest did not
+- how many tickets were implemented, and how many rounds completed, in those words as a number — "2 rounds completed" —
+  with the reason each round that did not complete ended on, so the count says why the rest did not
 - every round whose prose the host neutralised, one line each — which round it was, its `review_id` where it has one,
   and the line its report opened with
 - how many assumptions were adjudicated `accept`, `improve`, `override` and `escalate`
