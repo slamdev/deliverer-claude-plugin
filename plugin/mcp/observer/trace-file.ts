@@ -242,7 +242,15 @@ export function renderTrace(trace: Trace): string {
     ),
   );
   out.push(row("dispatches", String(trace.counts.dispatches)));
-  out.push(row("question rounds", String(trace.counts.questionRounds)));
+  // How many were asked in text only where any were, so a trace with none keeps its bytes
+  // (a-question-round-may-be-plain-text ticket 01).
+  out.push(
+    row(
+      "question rounds",
+      `${trace.counts.questionRounds}` +
+        (trace.counts.textRounds === 0 ? "" : ` (${trace.counts.textRounds} asked in text)`),
+    ),
+  );
   out.push(
     row(
       "review tool calls",

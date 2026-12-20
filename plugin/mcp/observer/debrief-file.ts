@@ -735,13 +735,7 @@ export function renderDebrief(input: DebriefInput): string {
     "Shape and never subject: how often the run stopped for its human and how long it waited on " +
       "them, with no question, no answer and no word of either.",
   );
-  bullet(out,
-    "question rounds put to the human",
-    `${facts.human.questionRounds}` +
-      (facts.human.questionRounds === 0
-        ? " — the run asked nothing"
-        : `, carrying ${plural(facts.human.questionsAsked, "question", "questions")} in all`),
-  );
+  bullet(out, "question rounds put to the human", questionRoundsLine(facts));
   bullet(out, "time the run spent waiting on the human", waitLine(facts));
   blank(out);
 
@@ -1074,6 +1068,28 @@ function wrap(prefix: string, text: string, indent: string): readonly string[] {
 }
 
 /* ───────────────────────────────── the header's own figures ───────────────────────────────── */
+
+/**
+ * How many question rounds the run put to its human, and what they carried.
+ *
+ * **A round asked in text is counted and never opened** (a-question-round-may-be-plain-text ticket
+ * 01). The line says how many of the rounds were asked in text and counts the questions of the
+ * rest alone, because the questions inside a prose round are the run's own words, and counting them
+ * would tie this figure to one skill's numbering. No word of any round is here (ADR-0018). A run
+ * that asked nothing in text reads exactly as it always did.
+ */
+function questionRoundsLine(facts: RunFacts): string {
+  const { questionRounds, questionsAsked, textRounds } = facts.human;
+  if (questionRounds === 0) return "0 — the run asked nothing";
+  const questions = plural(questionsAsked, "question", "questions");
+  if (textRounds === 0) return `${questionRounds}, carrying ${questions} in all`;
+  const rest = questionRounds - textRounds;
+  if (rest === 0) return `${questionRounds}, ${questionRounds === 1 ? "" : "all "}asked in text`;
+  return (
+    `${questionRounds}, ${textRounds} of them asked in text, and the other ${rest} carrying ` +
+    `${questions} in all`
+  );
+}
 
 /** What the run cost its human in time, and nothing about what either of them said. */
 function waitLine(facts: RunFacts): string {

@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { attributionOf, readDispatchRecords, readRecordFile } from "./records.ts";
 import { synthesisModel } from "./judge.ts";
 import { namedModel } from "./model-env.ts";
+import { textRoundsOf } from "./run-facts.ts";
 import {
   buildTrace,
   formatDuration,
@@ -122,6 +123,9 @@ export async function distil(options: DistilOptions): Promise<Distillation> {
     // Sized to the window of the synthesis that reads it, whether or not one will: a replay with
     // nothing judging writes the trace the live observer would (rounds-run-in-session review).
     budgetChars: traceBudgetFor(namedModel(synthesisModel())),
+    // Read off the run's extent, which is where a turn end becomes a round and which a trace on its
+    // own does not know (a-question-round-may-be-plain-text ticket 01).
+    textRounds: textRoundsOf(record.entries),
   });
   if (options.writeWhen !== undefined && !options.writeWhen(trace)) {
     return {
