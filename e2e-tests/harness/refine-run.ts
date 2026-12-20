@@ -157,11 +157,9 @@ export function refineRun(fixtureName: string): RefineRunBuilder {
           command: `/deliverer:${TEST_NAME} ${fixture.idea}`,
           ceilings,
           canUseTool: responder.canUseTool,
+          answerTextRound: responder.answerTextRound,
           spentElsewhere: () => responder.record().costUsd,
-          progress: () => {
-            const answered = responder.record();
-            return `${answered.rounds} rounds of questions, ${answered.answers.length} answered`;
-          },
+          progress: () => `${describeRounds(responder.record())} answered`,
           // Stage 6 names the call that delivers the epic, which is a refinement's own last word.
           // The grace period in `./run.ts` is what covers a report that words it differently.
           finished: (report) => report.includes("/deliverer:build"),
@@ -188,9 +186,15 @@ export function refineRun(fixtureName: string): RefineRunBuilder {
       };
       t.diagnostic(
         `the run took ${minutes(run.durationMs)} and cost $${run.costUsd.toFixed(2)}, reported ` +
-          `${run.resultsSeen} times as its dispatches came back, with ${answered.rounds} ` +
-          `rounds of questions (${answered.answers.length} in all) answered for ` +
-          `$${answered.costUsd.toFixed(2)}`,
+          `${run.resultsSeen} times as its dispatches came back, with ` +
+          `${describeRounds(answered)} answered for $${answered.costUsd.toFixed(2)}`,
+      );
+      // Which path a paid run actually proved is the question this line answers: a run may ask
+      // through the tool, in prose, or both (a-question-round-may-be-plain-text).
+      t.diagnostic(
+        `the responder answered ${answered.toolRounds} rounds through the tool and ` +
+          `${answered.textRounds} in text, and read ${answered.nothingAsked} turn ends that ` +
+          `asked nothing`,
       );
 
       holdSpendCeiling(
@@ -289,6 +293,18 @@ function slugOfBrief(collected: readonly string[]): string | null {
   if (only === undefined) return null;
   const name = only.slice(only.lastIndexOf("/") + 1);
   return /^(?:\d+-)?(.+)-brief\.md$/.exec(name)?.[1] ?? null;
+}
+
+/**
+ * The question rounds, by the way each reached the seat. A round asked in prose is one answer,
+ * since the questions inside it are counted by nobody.
+ */
+function describeRounds(record: ResponderRecord): string {
+  const throughTool = record.answers.filter((answer) => answer.asked === "tool").length;
+  return (
+    `${record.rounds} rounds of questions (${record.toolRounds} through the tool, ` +
+    `${throughTool} questions in all, and ${record.textRounds} in text)`
+  );
 }
 
 function describeChangeRequest(changeRequest: ChangeRequestSummary): string {
