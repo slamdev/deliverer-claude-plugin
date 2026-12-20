@@ -66,3 +66,12 @@ caller had already been handed and qualified an empty string that is now simply 
 whatever arrives after them, a cancellation included. What a round **spent** still survives a failed status, and no
 figure of it is ever defaulted to zero: unknown is still the honest answer, said now by the absence of the figure rather
 than by a key carrying nothing.
+
+## Amendment
+
+An **in-session review** (ADR-0020) has no server setting its status, and a review that could not read the **change
+request** says so in prose beside a skill call that succeeded. So on that route the failure is read off the review's
+own words: when they say it read nothing, the **dispatch** invokes it once more, and a second such answer is a failed
+**round** whose reason is those words. The reading only ever demotes a round, as the anchored strings above do, and
+it carries the same rule — a failed round carries no prose. The route takes no **spend** from the dispatch at all: an
+in-session round's tokens are in the run's own **session record**s, where the **observer** reads them.

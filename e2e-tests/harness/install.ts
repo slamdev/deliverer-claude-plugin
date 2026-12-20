@@ -43,12 +43,12 @@ const OFFICIAL_MARKETPLACE = {
 };
 
 /**
- * The three `userConfig` options a run sets, of the four the plugin declares. The keys are the
+ * The three `userConfig` options a run sets, of the five the plugin declares. The keys are the
  * manifest's own names rather than this package's spelling of them, because each one is handed to
  * `--config` verbatim and the host validates it against the manifest.
  *
- * The fourth is the observation switch, and it is deliberately absent: it is on by default and a
- * run meets the default a user meets, which `./debrief.ts` records.
+ * The other two are the observation switch and the review route, and both are deliberately absent:
+ * each is at the default a user meets — observed, which `./debrief.ts` records, and in-session.
  */
 export interface PluginOptions {
   readonly code_review_effort: string;
@@ -60,10 +60,11 @@ export interface PluginOptions {
  * What every run configures the plugin with, through the plugin's own option channel so the path an
  * owner configures is the path under test.
  *
- * The delegated review is pointed at the cheapest thing that is still the real arrangement — the
- * `sonnet` model and the `low` effort tier — and at the repository's own environment file, handed
- * over whole. A refinement never starts a round; a delivery against the same install would, and
- * these are the values it runs at.
+ * A round is pointed at the cheapest thing that is still the real arrangement — the `sonnet` model
+ * and the `low` effort tier — on the route the plugin defaults to, which is the in-session one, so
+ * the route is left unset like the observation switch. The repository's own environment file is
+ * handed over whole. A refinement never starts a round; a delivery against the same install would,
+ * and these are the values it runs at.
  *
  * Two of the three reach further than the review since ADR-0009: that environment file
  * authenticates every model call the plugin makes, and the model setting carries the observation's

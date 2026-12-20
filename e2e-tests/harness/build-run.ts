@@ -34,6 +34,11 @@ import { describeDebriefs, readDebriefs, type Debriefs } from "./debrief.ts";
 import { epicForReading, type PublishedEpic } from "./epic.ts";
 import { DEFAULT_BRANCH } from "./forge.ts";
 import { loadFixture, type Fixture } from "./fixture.ts";
+import {
+  describeInSessionReview,
+  readInSessionReviews,
+  type InSessionReview,
+} from "./in-session-rounds.ts";
 import { installPluginUnderTest, REVIEW_OPTIONS } from "./install.ts";
 import { describePolledRound, readPolledRounds, type PolledRound } from "./polls.ts";
 import { roundsCompleted } from "./report.ts";
@@ -105,8 +110,11 @@ export interface BuildOutcome {
   readonly changeRequest: ChangeRequest | null;
   /** how many **rounds** the run's own report is evidence for (`./report.ts`) */
   readonly roundsCompleted: number | null;
-  /** every round this run polled, and what those polls answered (`./polls.ts`) */
+  /** every delegated round this run polled, and what those polls answered (`./polls.ts`) */
   readonly rounds: readonly PolledRound[];
+  /** every in-session review this run invoked, as its fork's files say (`./in-session-rounds.ts`)
+   */
+  readonly inSessionReviews: readonly InSessionReview[];
   readonly scriptedBackend: ScriptedBackend;
   readonly records: SessionRecords;
   /** what the observer had left beside the run the moment it returned (`./debrief.ts`) */
@@ -237,15 +245,21 @@ export function buildRun(fixtureName: string): BuildRunBuilder {
         ? null
         : await readChangeRequest(runDirectory, repo.fullName, only);
 
-      // What the rounds were answered when they were polled, read off the records the run left
-      // (`./polls.ts`). Reported as well as asserted on: a round's spend is in none of the figures
-      // above — a round runs as its own process and its money never reaches the session's total —
-      // so this is the only place a reader is told what the reviews themselves cost.
+      // What the rounds left in the records, read on both routes because the route is the
+      // owner's option and a run on one must leave nothing of the other. A delegated round is read
+      // off its polls (`./polls.ts`), and its spend is in none of the figures above — it runs as
+      // its own process. An in-session round is read off its review's fork
+      // (`./in-session-rounds.ts`), and its spend is already inside the run's own total.
       const records = await readSessionRecords(runDirectory);
       const rounds = await readPolledRounds(records);
+      const inSessionReviews = await readInSessionReviews(records);
       t.diagnostic(
-        `the rounds, as their polls answered them: ` +
+        `the delegated rounds, as their polls answered them: ` +
           `${rounds.map(describePolledRound).join("; ") || "none were polled in this run"}`,
+      );
+      t.diagnostic(
+        `the in-session reviews, as their forks recorded them: ` +
+          `${inSessionReviews.map(describeInSessionReview).join("; ") || "none ran in this run"}`,
       );
 
       return {
@@ -260,6 +274,7 @@ export function buildRun(fixtureName: string): BuildRunBuilder {
         changeRequest,
         roundsCompleted: roundsCompleted(run.report),
         rounds,
+        inSessionReviews,
         scriptedBackend,
         records,
         debriefs,

@@ -121,8 +121,8 @@ stands in for none.
 It still holds the epic, the ticket and the codebase it read, so continuing costs one message where a cold dispatch pays
 for all of that reading again. That message carries the **mechanical** facts you settled for yourself and, where a stage
 leaves you no evidence to read, only that no report arrived and the work is owed. Dispatch a cold one once it is not
-addressable, or once continuing it fails. A continued `code-reviewer` opens no **round**: it carries on polling the
-`review_id` it already holds, and only a cold dispatch opens a fresh round under a fresh id (**Rounds**).
+addressable, or once continuing it fails. A `code-reviewer` is continued on the delegated route alone, where it opens
+no **round** but carries on polling the `review_id` it already holds (**Rounds**).
 
 ## Working habits
 
@@ -170,9 +170,9 @@ addressable, or once continuing it fails. A continued `code-reviewer` opens no *
    of findings it names posting kept. Where its report names a document it could not read, or it still ends without a
    report once continued and then dispatched cold, carry the stage into your report as a **hand-off** — the change
    request went unread against its spec, whatever count it names — and go on to stage 5.
-5. **First round.** Dispatch `code-reviewer`; it drives one **round** and reports its prose. You are done when its
-   report is in hand, with the round's `review_id`, how it ended and all of its prose kept (**Rounds**): stage 6 is
-   dispatched with the whole of that prose.
+5. **First round.** Dispatch `code-reviewer` on the route (**Rounds**); it drives one **round** and reports its prose.
+   You are done when its report is in hand, with the round's route, its `review_id` where it has one, how it ended and
+   all of its prose kept: stage 6 is dispatched with the whole of that prose.
 6. **First fix wave.** Dispatch `comments-addresser`, carrying the first round's prose and the ledger, your
    mergeability read in it (**Dispatch**). It works every unresolved comment and every point that prose raises —
    implementing the improvements, the overrides and the findings, resolving what it implements or declines, and
@@ -213,22 +213,39 @@ addressable, or once continuing it fails. A continued `code-reviewer` opens no *
 ## Rounds
 
 A round is one `code-reviewer` dispatch, and **two rounds that reached `completed`** is the bar stage 10 waits on. A
-fresh round comes of a cold dispatch, under a `review_id` no round has used; continuing an agent carries on the id it
-already holds and opens none.
+fresh round comes of a cold dispatch.
 
-- **`completed`** — one of the two. Its report carries the round's `review_id` and its prose, and that prose is the
-  round's whole deliverable: the reviewer is instructed to post its findings as comments on the change request, and a
-  finding it did not post exists nowhere else. Nothing of the round itself lands on the change request — not the prose,
-  and no record that a round ran — so your **report** is where a human meets the review.
+**The route** is `${user_config.code_review_route}`, the owner's choice of how every round of this run is reviewed. A
+value reading as an unexpanded `user_config` reference was never set, and is `in-session`. Each `code-reviewer`
+dispatch carries it in its prompt, verbatim, beside the epic, the branch and the change request, and `code-reviewer`
+does what it names — one it does not recognise comes back `not started`, naming the option.
+
+- **`in-session`** — the review runs inside the dispatch, on the dispatch's own model: dispatch `code-reviewer` with the
+  Agent tool's `model` set to `${user_config.code_review_model}` — read as `opus` where it is an unexpanded reference,
+  and named not at all where it is empty. A dispatch the host refuses for that value started no round: it is a round
+  `not started`, and its reason is the refusal's words and that `code_review_model` is the option to fix. An
+  in-session round holds no `review_id` and is never continued: one interrupted before its report is followed by a
+  cold dispatch, which is a fresh round.
+- **`delegated`** — the tools server runs the review on its own model, so the dispatch names none. A fresh round runs
+  under a `review_id` no round has used; continuing a `code-reviewer` carries on the id it already holds and opens
+  none.
+
+What a round's report says it ended on:
+
+- **`completed`** — one of the two. Its report carries the round's route, its `review_id` where it has one and its
+  prose, and that prose is the round's whole deliverable: the reviewer is instructed to post its findings as comments
+  on the change request, and a finding it did not post exists nowhere else. Nothing of the round itself lands on the
+  change request — not the prose, and no record that a round ran — so your **report** is where a human meets the
+  review.
 - **`failed` or `cancelled`** — that round produced no review, so it is not one of the two. Its report carries the
-  one-line `reason` it ended on: a `failed` round's reason opens with a code naming the cause, and a `cancelled` round's
-  carries none.
-- **A round whose record is gone** — a continued `code-reviewer` reports the id and that the server no longer holds
-  it. The round ran; its prose and its **spend** are unrecoverable, so it is not one of the two either, and its place
-  in the report is a **hand-off** naming what was lost. It is not a reason to put the stage back under that id.
-- **A dispatch that started no round** — the refusal it met named something only the owner can fix, so it reported those
-  words and started nothing. None of the two, and its place in the report is a **hand-off** carrying the refusal: no
-  round can complete until what it names is fixed.
+  one-line reason it ended on: a delegated `failed` round's opens with a code naming the cause, a `cancelled` round's
+  carries none, and an in-session `failed` round's is the review's own words saying it read nothing.
+- **A round whose record is gone** — delegated only: a continued `code-reviewer` reports the id and that the server no
+  longer holds it. The round ran; its prose is unrecoverable, so it is not one of the two either, and its place in the
+  report is a **hand-off** naming what was lost. It is not a reason to put the stage back under that id.
+- **A dispatch that started no round** — `not started`: the refusal it met named something only the owner can fix — an
+  option's value, a missing file — so it reported those words and started nothing. None of the two, and its place in
+  the report is a **hand-off** carrying the refusal: no round can complete until what it names is fixed.
 
 ## Progress
 
@@ -275,9 +292,8 @@ The report then carries:
 - the change request's URL, and whether it ended draft or ready
 - how many tickets were implemented, and how many rounds completed — with the reason each round that did not complete
   ended on, so the count says why the rest did not
-- what the rounds cost — each round's total tokens and its provider-labelled dollar estimate, unknown where a round
-  has none
-- every round whose prose the host neutralised, one line each — its `review_id` and the line its report opened with
+- every round whose prose the host neutralised, one line each — which round it was, its `review_id` where it has one,
+  and the line its report opened with
 - how many assumptions were adjudicated `accept`, `improve`, `override` and `escalate`
 - how many spec findings the spec review posted
 - every `improve` a fix wave implemented, one line each — the **fork**, the road taken and the **axis** that carried it

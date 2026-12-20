@@ -17,6 +17,7 @@ import type { ChangeRequest, DeliveredCommit } from "./change-request.ts";
 import { describeDebrief, dispatchRecordsOfRun } from "./debrief.ts";
 import { epicExpectations, type PublishedEpic } from "./epic.ts";
 import { DEFAULT_BRANCH } from "./forge.ts";
+import { describeInSessionReview } from "./in-session-rounds.ts";
 import type { PluginOptions } from "./install.ts";
 import { describeLastAnswer, describePolledRound } from "./polls.ts";
 import type { RefineOutcome } from "./refine-run.ts";
@@ -1227,6 +1228,48 @@ export function assertRoundsReportedSpend(outcome: BuildOutcome): void {
         `  A round that FAILED before its reviewer reported a result has no spend to publish and ` +
         `is the one honest way to reach here; a round that COMPLETED with none is the extraction, ` +
         `or the key it publishes under.`,
+    );
+  }
+}
+
+/**
+ * Every **round** ran in-session, which is the route a run takes when nothing chose another
+ * (rounds-run-in-session ticket 02).
+ *
+ * **Two readings, one per route.** At least `floor` invocations of the platform's review forked
+ * beneath the run, each finished — a fork per invocation, so a round that read nothing and asked
+ * again leaves two, which is why the bar is a floor (`./in-session-rounds.ts`). And not one poll
+ * answer anywhere in the records: a delegated round on a run whose route is in-session is a route
+ * falling back to the other, which the plugin promises never happens.
+ *
+ * Whether those rounds COMPLETED is `assertRoundsCompleted`'s, off the report: a fork that finished
+ * may have said it read nothing, and only `code-reviewer`'s status line says which.
+ */
+export function assertRoundsRanInSession(outcome: BuildOutcome, floor: number): void {
+  const claimed =
+    `The run's own report is evidence of ${outcome.roundsCompleted ?? "no"} completed rounds, ` +
+    `and everything the run left is under ${outcome.runDirectory.root}.`;
+  if (outcome.rounds.length > 0) {
+    assert.fail(
+      `${outcome.rounds.length} ${outcome.rounds.length === 1 ? "round was" : "rounds were"} ` +
+        `polled through the tools server on a run whose route is in-session, so the delegated ` +
+        `review ran where the in-session one should have:
+  ` +
+        `${outcome.rounds.map(describePolledRound).join("\n  ")}\n  ${claimed}`,
+    );
+  }
+  const reviews = outcome.inSessionReviews;
+  const finished = reviews.filter((review) => review.finished === true);
+  if (finished.length < floor) {
+    const seen = reviews.length === 0
+      ? "no review fork at all — no forked-skill marker naming the code-review skill"
+      : reviews.map(describeInSessionReview).join("\n  ");
+    assert.fail(
+      `${finished.length} in-session reviews finished where ${floor} rounds are owed, under ` +
+        `${outcome.records.root}. A fork is recognised by its forked-skill marker naming ` +
+        `code-review and by the finished flag in the meta file beside it — so either a round ` +
+        `never invoked the review, or those files have moved. What was there:\n  ${seen}\n  ` +
+        `${claimed}`,
     );
   }
 }

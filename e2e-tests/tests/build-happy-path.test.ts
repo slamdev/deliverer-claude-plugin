@@ -2,15 +2,16 @@
  * The build happy path (end-to-end-tests ticket 03).
  *
  * An **epic** goes in on the default branch of a **throwaway repo**, all ten stages run — two
- * real **rounds** through the tools server and both **fix waves** among them — and out comes a
+ * real **rounds** on the default route and both **fix waves** among them — and out comes a
  * **change request** **flipped ready** with its **checks** green. Both bars have to pass: the
  * mechanical assertions, because a fact should never rest on a model's opinion, and the
  * **verifier**, because a delivery of correctly shaped rubbish is exactly the failure a shape-only
  * assertion waves through.
  *
- * Nothing here is scripted. The rounds are real delegated reviews at the model and effort tier the
- * plugin's own options select, the findings are posted as comments by the reviewer itself, and the
- * fix waves work real unresolved comments.
+ * Nothing here is scripted. The rounds are real **in-session review**s — the route a run takes when
+ * nothing chose another — at the model and effort tier the plugin's own options select, the
+ * findings are posted as comments by the reviewer itself, and the fix waves work real unresolved
+ * comments.
  *
  * Everything this file touches is the builder and the named matchers. That is the point: a second
  * test for this skill — a different **fixture**, a resumed run — costs a few lines here and no
@@ -30,7 +31,7 @@ import {
   assertImprovementsAnswered,
   assertNoScriptedBackend,
   assertRoundsCompleted,
-  assertRoundsReportedSpend,
+  assertRoundsRanInSession,
   assertRefinementCarriedOn,
   assertRunFinished,
   assertSessionRecordsKept,
@@ -98,19 +99,19 @@ for (const fixture of FIXTURES) {
     // question (`../harness/report.ts`).
     assertRoundsCompleted(outcome, ROUNDS);
     assertSessionRecordsKept(outcome, DISPATCH_FLOOR, WHAT_IT_DISPATCHES);
-    // By name, because the floor above counts records the observer and the delegated review leave
+    // By name, because the floor above counts records the observer and each review's fork leave
     // beside the run's own, and a delivery that skipped its spec review still clears it.
     assertAgentDispatched(
       outcome,
       "spec-reviewer",
       "every delivery reads its change request against the spec once, before the first round",
     );
-    // After the records are known to be there, because this is the one bar read out of what the
-    // tools server itself answered rather than out of what the delivery produced: every round that
-    // reached a result reports what it spent. It is the only automated seam that reaches the real
-    // backend's spend extraction, since the scripted double's spend is scripted rather than
-    // extracted (`../harness/polls.ts`).
-    assertRoundsReportedSpend(outcome);
+    // After the records are known to be there, because this is read out of them rather than out of
+    // what the delivery produced: every round ran in-session, each review's fork finished beneath
+    // the run, and nothing was polled through the tools server. A run whose rounds took the
+    // delegated route would be held to `assertRoundsReportedSpend` instead, off its polls
+    // (`../harness/polls.ts`); this one has none, and its review spend is inside the run's own.
+    assertRoundsRanInSession(outcome, ROUNDS);
     // The run was observed because the plugin observes runs by default and nothing here switched
     // that off. Shallow on purpose: a debrief exists for this epic and its header names this run.
     assertDebriefWritten(outcome);

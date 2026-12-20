@@ -2,17 +2,23 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "deliverer",
   "userConfig": {
+    "code_review_route": {
+      "type": "string",
+      "title": "Code review route",
+      "description": "How each round of code review runs: in-session or delegated. in-session, the default, invokes the platform's own code review as a skill inside the run: it runs as the identity your session already holds, on the model named by Code review model, its tokens are part of the run's own spend, and nothing but Claude Code itself bounds it, so a review that hangs holds its round until it ends. delegated runs the review out of process through the plugin's tools server: it runs as the identity the environment file authenticates, on the server's own model setting, under the server's bounds — one review at a time, thirty minutes with no event, four hours in all. A round that fails on one route is a failed round: it is never retried on the other. Any other value starts no round, and the round reports this option and the two accepted values.",
+      "default": "in-session"
+    },
     "code_review_effort": {
       "type": "string",
       "title": "Code review effort",
-      "description": "Effort tier for the delegated code review that performs each round: low, medium, high, xhigh or max. Those five are the only values the server accepts — anything else is refused at every review start, naming the value and this set, rather than reviewed at an unknown depth. Deeper tiers cost more money and wall-clock AND raise more comments, each of which a fix wave must resolve before the change request can flip ready.",
+      "description": "Effort tier for every round of code review, on either route: low, medium, high, xhigh or max. Those five are the only values accepted — anything else starts no round, naming the value and this set, rather than reviewing at an unknown depth. Deeper tiers cost more money and wall-clock AND raise more comments, each of which a fix wave must resolve before the change request can flip ready.",
       "default": "medium"
     },
     "code_review_model": {
       "type": "string",
       "title": "Code review model",
-      "description": "Model the delegated review runs on, and the one the observation's synthesis runs on with it. The default is opus[1m]: the opus alias with the one-million-token context window, which is what lets a review load an epic-sized diff at all — the whole diff goes into the review's prompt before the model runs, so a bare alias meets a large change request with a prompt-too-long failure and no review. Whatever is set here is passed through verbatim, so naming a bare alias gives that window up. An alias — opus, sonnet, haiku — is the portable way to name a model, because it resolves against whatever provider the environment file points at; a pinned model id only means the same thing on the provider it came from. The [1m] suffix carries no such portability: it selects a long-context beta, and it was measured only on the first-party provider, where it is accepted on opus and sonnet and refused outright on haiku. On another provider — Bedrock, Vertex, a gateway — or on an account without that entitlement, it may be refused too, and a round that meets that is a failed round whose reason names this option; set it to a bare alias there. Leave empty to take that environment's own default instead.",
-      "default": "opus[1m]"
+      "description": "Model each round of code review runs on, and the one the observation's synthesis runs on with it. The default is opus. On the in-session route this is the model the round's agent is dispatched with, and it takes an alias only — opus, sonnet, haiku: anything else, opus[1m] or a pinned model id included, is refused at dispatch, and the round reports this option. On the delegated route it is passed to the server verbatim, and opus[1m] remains available there: the opus alias with the one-million-token context window, which lets the delegated review load an epic-sized diff — it puts the whole diff into its prompt before the model runs, so a bare alias meets a large change request there with a prompt-too-long failure and no review. The [1m] suffix selects a long-context beta measured only on the first-party provider, where it is accepted on opus and sonnet and refused on haiku; on another provider, or on an account without that entitlement, it may be refused too, and that delegated round fails with a reason naming this option. An alias is the portable way to name a model, because it resolves against whatever provider the run is authenticated with. Leave empty to take the environment's own default on the delegated route, and code-reviewer's own model on the in-session route.",
+      "default": "opus"
     },
     "code_review_claude_env_file": {
       "type": "file",

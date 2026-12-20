@@ -40,12 +40,13 @@ You are needed for the conversation at the start and the merge at the end. Every
   written once the last fixes have landed
 - green checks, and the change request flipped out of draft (if the checks are red it stays a draft, and the report says
   so)
-- a closing report: how many tickets landed, how many spec findings were raised, what the reviews cost, every road it
+- a closing report: how many tickets landed, how many spec findings were raised, how each review ended, every road it
   took without asking, what was escalated, and what was declined and why
 
 ## Requirements
 
-- **Claude Code**, and a Claude subscription or API credentials
+- **Claude Code** 2.1.339 or later — the oldest whose code review takes the flags a round sends — and a Claude
+  subscription or API credentials
 - **two settings in Claude Code itself** — the todo tools on, the experimental agent teams off (see [Claude Code's own
   settings](#claude-codes-own-settings)). Without the first a run has no task list to report its progress on; with the
   second an epic's stages stop being dispatched one at a time. Fact-finding is the one thing meant to overlap: a
@@ -97,18 +98,32 @@ Set these from `/plugin` → **deliverer**.
 call the plugin makes runs under — each code review, and the observation of each run. Read once when a session starts,
 so an edit takes effect in your next session.
 
-**Code review effort** — _default `medium`._ How deep each review goes: `low`, `medium`, `high`, `xhigh` or `max`.
-Deeper costs more time and money, and raises more findings for the fix waves to work through.
+**Code review route** — _default `in-session`._ How each review round runs.
 
-**Code review model** — _default `opus[1m]`._ Which model reviews, and the model the observation's own synthesis runs on
-with it. The `[1m]` suffix is the one-million-token context window, and it is what lets a review read a large diff at
-all: the whole diff goes into the review's prompt before the model runs, so a bare alias meets an epic-sized change
-request with a "prompt is too long" failure and no review. Whatever you set is used verbatim, so a bare alias gives that
-window up. An alias travels between providers; the `[1m]` suffix does not — it selects a long-context beta, measured
-only against the first-party provider, where it works on `opus` and `sonnet` and is refused on `haiku`. On another
-provider, or on an account without that window, it may be refused as well; a round that meets that fails with a reason
-naming this option, and a bare alias is what you set instead. Leave it empty to take whatever your credentials already
-default to.
+- `in-session` runs Claude Code's own code review inside the run, as you: the identity your session already holds posts
+  its comments, its spend is part of the run's, and nothing but Claude Code bounds it — a review that hangs holds its
+  round until it ends.
+- `delegated` runs the review in a separate process through the plugin's tools server, as the identity the
+  **environment file** names, under the server's bounds: one review at a time, ended after thirty minutes with nothing
+  happening or four hours in all.
+
+A round that fails on one route is a failed round; it is never retried on the other. Any other value starts no round,
+and the run's report names this option.
+
+**Code review effort** — _default `medium`._ How deep each review goes, on either route: `low`, `medium`, `high`,
+`xhigh` or `max`. Deeper costs more time and money, and raises more findings for the fix waves to work through.
+
+**Code review model** — _default `opus`._ Which model reviews, and the model the observation's own synthesis runs on
+with it. On the `in-session` route it takes an alias only — `opus`, `sonnet`, `haiku` — and anything else, a pinned
+model id or a `[1m]` suffix, starts no round, with a reason naming this option. On the `delegated` route it is used
+verbatim, and `opus[1m]` is available there: the `[1m]` suffix is the one-million-token context window, which lets the
+delegated review read a large diff at all, since it puts the whole diff into its prompt before the model runs — a bare
+alias meets an epic-sized change request there with a "prompt is too long" failure and no review. An alias travels
+between providers; the `[1m]` suffix does not — it selects a long-context beta, measured only against the first-party
+provider, where it works on `opus` and `sonnet` and is refused on `haiku`. On another provider, or on an account
+without that window, it may be refused as well; a round that meets that fails with a reason naming this option. Leave
+it empty to take whatever your credentials already default to on the `delegated` route, and the review agent's own
+model on the `in-session` one.
 
 **Observe runs** — _default on._ Whether each run is observed and comes back as a debrief. See
 [Observation](#observation) for what that means; turning it off stops the whole thing.
@@ -296,8 +311,8 @@ trace and no debrief.
 ## Costs
 
 `/deliverer:build` runs real models over a whole epic, and each review round is a full review of the change request.
-Every run reports what its reviews spent. If that is more than you want, turn the **code review effort** down; if a
-change is high-stakes, turn it up.
+Each run's debrief says what its reviews spent. If that is more than you want, turn the **code review effort** down; if
+a change is high-stakes, turn it up.
 
 Observation spends models too, on the identity your **environment file** names — see
 [Observation](#observation). Most of it is the one reading at the end of a run: measured all in at $3.18 to $3.48 for a

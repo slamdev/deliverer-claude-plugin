@@ -55,12 +55,14 @@
  * selects, which is why one is portable where a pinned id is not — and an EMPTY model means take
  * that environment's own default instead.
  *
- * The shipped default is `opus[1m]`: that alias with the one-million-context suffix on it, which is
- * what lets a round load an epic-sized diff at all. The SUFFIX carries no portability claim of its
- * own — it was measured on one provider, accepted on the opus and sonnet aliases and refused
- * outright on haiku — so an owner whose provider or account does not offer that window sets the
- * option to a bare alias. Nothing here checks it or strips it: the failure surfaces as a failed
- * round naming the option, which is why the `prompt_too_long` branch below carries that pointer.
+ * The shipped default is the bare `opus` alias, because the in-session route takes an alias only
+ * (ADR-0020). `opus[1m]` — that alias with the one-million-context suffix on it — stays available
+ * on this route, and it is what lets a delegated round load an epic-sized diff at all. The SUFFIX
+ * carries no portability claim of its own — it was measured on one provider, accepted on the opus
+ * and sonnet aliases and refused outright on haiku — so an owner sets it only where the provider
+ * and account offer that window. Nothing here checks it or strips it: a bare alias meeting a large
+ * diff surfaces as a failed round naming the option, which is why the `prompt_too_long` branch
+ * below carries that pointer.
  *
  * **How the review is authenticated.** Nothing here reads, forwards or names a credential. The
  * plugin's `code_review_claude_env_file` option — required — names a `.env` file, `./config.ts`
@@ -244,8 +246,8 @@ const SDK_FAILURES: readonly {
     remedy:
       `The whole diff goes into the review's prompt before the model runs, so a round this large ` +
       `needs a model with the room to hold it: set the plugin's code_review_model option to an ` +
-      `alias carrying the one-million-context suffix — opus[1m] or sonnet[1m]. That is the ` +
-      `shipped default, and it applies only where the option is unset. Where the account or the ` +
+      `alias carrying the one-million-context suffix — opus[1m] or sonnet[1m] — which this ` +
+      `delegated route accepts and the in-session one does not. Where the account or the ` +
       `provider behind code_review_claude_env_file does not offer that window, no model setting ` +
       `makes this change request reviewable whole.`,
   },
