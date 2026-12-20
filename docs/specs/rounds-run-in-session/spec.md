@@ -249,10 +249,10 @@ measured to accept every comment and silently drop its anchoring.
 - A good check exercises what a caller of the seam sees — a debrief's lines, a tool's answer, a change request's
   comments — and never the shape of a function or the wording of an internal step.
 - **Replaying a run's records** (CONTRIBUTING § Replaying a run's records) is the seam for the observer. A run's records
-  holding an in-session round must replay into a trace and a debrief that list that round with its route, its
-  status word and an estimated spend, with none of its prose in the debrief; a run's records holding delegated rounds must replay
-  exactly as before. The prototype's records show the shape but belong to no build run, so the check runs on the first
-  real in-session build run's records.
+  holding an in-session round must replay into a trace and a debrief that list that round with its route, its status
+  word and an estimated spend, with none of its prose in the debrief; a run's records holding delegated rounds must
+  replay exactly as before. The prototype's records show the shape but belong to no build run, so the check runs on the
+  first real in-session build run's records.
 - **The scripted backend** (CONTRIBUTING § What CI does not check) is the seam for the delegated route. Its lifecycle
   checks are unchanged; one is added by hand — a server started with no environment file refuses every
   `code_review_start` naming the option and the route.
