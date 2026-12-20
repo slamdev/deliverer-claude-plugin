@@ -38,9 +38,9 @@
  */
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readDispatchRecords, readRecordFile, stringField, type RecordFile } from "./records.ts";
+import { stringField, type RecordFile } from "./records.ts";
 import { formatDuration, type Trace } from "./trace.ts";
-import { DATA_DIRECTORY_ENV, distil } from "./distil.ts";
+import { DATA_DIRECTORY_ENV, distil, type DistilledFrom } from "./distil.ts";
 import { resolvePluginCommit } from "./plugin-commit.ts";
 import { synthesisJudge } from "./judge.ts";
 import { epicName, runFactsOf, runSkills, type RunFacts } from "./run-facts.ts";
@@ -174,19 +174,25 @@ export async function debriefRun(options: DebriefOptions): Promise<DebriefOutcom
     // nothing on disk to be inconsistent with, and `./observer.ts` treats absent facts as "nothing
     // to suspend the idle bound with", which is the lifecycle it shipped.
     //
-    // **What it costs is the second read below, on ticks that were already due**: a held reading now
+    // **What it costs is the facts below, on ticks that were already due**: a held reading now
     // costs what a written one does apart from the write, and the observer's own throttle is what
     // bounds how often either happens. The alternative was the loop asking a second time for what
     // this pass had already worked out, which is a second reading of the whole record set to learn
     // one timestamp.
-    return { ...distilled, facts: await factsOf(options, distilled.trace).catch(() => undefined) };
+    let facts: RunFacts | undefined;
+    try {
+      facts = factsOf(distilled.trace, distilled.from);
+    } catch {
+      facts = undefined;
+    }
+    return { ...distilled, facts };
   }
   if (distilled.kind !== "traced") return distilled;
   const { staged } = distilled;
 
   try {
-    const record = await readRecordFile(options.recordPath);
-    const facts = await factsOf(options, distilled.trace, record);
+    const { record } = distilled.from;
+    const facts = factsOf(distilled.trace, distilled.from);
     const commit = await resolvePluginCommit({
       inRecords: facts.commitInRecords,
       dataDirectory: options.dataDirectory,
@@ -230,25 +236,27 @@ export async function debriefRun(options: DebriefOptions): Promise<DebriefOutcom
 /**
  * One reading's facts, off the records the trace was built from.
  *
- * **The record is read a second time, deliberately.** A **trace** is bounded by nothing while a
- * debrief's every figure is bounded by the run, and the excerpt cap is what makes the second read
- * necessary: a **round**'s poll payload and the skill preamble naming the plugin's commit are both
- * longer than a large run's cap, so neither survives into the trace. Reading a file twice is cheaper
- * than a distillation that has to keep two shapes.
+ * **The records themselves, and not the trace.** A **trace** is bounded by nothing while a
+ * debrief's every figure is bounded by the run, and the excerpt cap is what keeps the facts off the
+ * trace: a **round**'s poll payload and the skill preamble naming the plugin's commit are both
+ * longer than a large run's cap, so neither survives into it.
+ *
+ * **The same read the trace was distilled from, and the bounds it settled** (a-question-round-may-
+ * be-plain-text review). They were read a second time once, and settled a second time with them;
+ * on a file still growing that is two readings of the run, and the trace's question rounds asked in
+ * text could then be another reading's than the debrief's. Handed on whole instead, so the trace,
+ * the facts and the entry the reading stopped at (ticket 06) are one read.
  *
  * One function for both paths, because a reading held off disk answers with the same facts a written
  * one does (ticket 03; D5) and two ways of building them would let the two disagree about the run.
  */
-async function factsOf(
-  options: DebriefOptions,
-  trace: Trace,
-  read?: RecordFile,
-): Promise<RunFacts> {
-  // Handed in where the caller needs the record itself as well (ticket 06), so that the facts and
-  // the entry the reading stopped at are of one read rather than two of a file still growing.
-  const record = read ?? (await readRecordFile(options.recordPath));
-  const dispatched = await readDispatchRecords(options.recordPath);
-  return runFactsOf({ record, dispatchRecords: dispatched.records, trace });
+function factsOf(trace: Trace, from: DistilledFrom): RunFacts {
+  return runFactsOf({
+    record: from.record,
+    dispatchRecords: from.dispatchRecords,
+    trace,
+    bounds: from.bounds,
+  });
 }
 
 function lastEntryRead(record: RecordFile): LastEntryRead {

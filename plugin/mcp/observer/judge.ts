@@ -60,7 +60,7 @@ import { readdir } from "node:fs/promises";
 import { earlierDebriefs, type Continuity, type ContinuitySummary } from "./continuity.ts";
 import { installedDirectory } from "./plugin-commit.ts";
 import { renderTrace } from "./trace-file.ts";
-import { formatDuration, type Trace } from "./trace.ts";
+import { askedInTextClause, formatDuration, type Trace } from "./trace.ts";
 import { epicName, runSkills, type RunFacts } from "./run-facts.ts";
 import {
   addCosts,
@@ -370,11 +370,10 @@ function synthesisPrompt(input: {
   });
   // How many were asked in text only where any were, so a run that asked none is told what it
   // always was (a-question-round-may-be-plain-text ticket 01).
-  const inText =
-    facts.human.textRounds === 0 ? "" : `, ${facts.human.textRounds} of them asked in text`;
+  const { questionRounds, textRounds, totalWaitMs } = facts.human;
   const waiting =
-    `${facts.human.questionRounds}${inText}, and ${formatDuration(facts.human.totalWaitMs)} of ` +
-    `the run spent waiting on them`;
+    `${questionRounds}${askedInTextClause(questionRounds, textRounds)}, and ` +
+    `${formatDuration(totalWaitMs)} of the run spent waiting on them`;
   return `You are observing one finished run of the **deliverer** plugin — a Claude Code plugin that
 carries one feature from a rough idea to a change request a human can merge. You took no part in the
 run. You are reading what the host wrote down while it happened, and you are writing the part of that
@@ -539,9 +538,9 @@ procedural word is their text as much as a decision is, and there is no length a
 being: a bare instruction to carry on travels as *the human's turn releasing the run*, never as what
 they typed. The human's answers are their own product decisions, and a question the plugin generated
 out of somebody's idea carries their domain inside it — so quoting the plugin's own output there
-discloses the user by the other door. **A round asked in text is no exception:** the trace marks it
-\`asked in text\` on a question line of its own, and what it asked is the run's own prose on the line
-above that one. That prose is the question, so it stays out like any other.
+discloses the user by the other door. **A question round asked in text is no exception:** the trace
+marks it \`asked in text\` on a question line of its own, and what it asked is the run's own prose on
+the line above that one. That prose is the question, so it stays out like any other.
 
 The epic's slug is the one thing of the user's own domain that this document carries, and the header
 already carries it.

@@ -521,14 +521,19 @@ loop's. Walk these after any change to either, each with what it should do:
 - **a question asked in text and nobody answering** — the same wait, for a `/deliverer:refine` run only: a turn of
   its own that ended with no dispatch in flight, no `AskUserQuestion` unanswered and no word of `/deliverer:build`
   is waiting from that turn's last entry, so the idle bound does not fire, nothing is announced, and the `Stop` hook
-  that fires as the round goes out prints nothing. Walk it by cutting a refine record just after such a turn and
-  firing `Stop` at it (the hook reads `hook_event_name`, `session_id` and `transcript_path` off its stdin), then
-  append the typed answer and the run's next turn: the debrief counts the round as asked in text and carries on. Two
-  cuts beside it must finalise on the idle bound as before — the same refinement cut just after its report, which
-  names `/deliverer:build`, and a build record cut just after a prose turn. Three things to know. The live extent
-  closes at any turn the human typed that answers no round — the host's interrupt marker after a declined
-  `AskUserQuestion` among them — until the run's next own signal, so a cut behind one reads a run that is not
-  waiting; drop those entries from the copy, or cut before them. The ceiling runs from the turn's own timestamp, so
+  that fires as the question round goes out prints nothing. Walk it by cutting a refine record just after such a
+  turn and firing `Stop` at it (the hook reads `hook_event_name`, `session_id` and `transcript_path` off its stdin),
+  then append the typed answer and the run's next turn: the debrief counts the question round as asked in text and
+  carries on. Two cuts beside it must finalise on the idle bound as before — the same refinement cut just after its
+  report, which names `/deliverer:build`, and a build record cut just after a prose turn. Four things to know. The
+  live extent closes at any turn the human typed that answers no question round — the host's interrupt marker after
+  a declined `AskUserQuestion` among them — until the run's next own signal, so a cut behind one reads a run that is
+  not waiting; drop those entries from the copy, or cut before them. An answer typed to a question round asked in
+  text keeps the extent open only once something mechanically the run's follows it — a dispatch, an
+  `AskUserQuestion`, a task update — and until then the extent ends on the answer: so append a next turn that makes
+  one of those calls to see the figures carry on, and expect one that only asks in text again to leave them where
+  they were while the run still reads waiting. That bound is what keeps the human's own work after an abandoned
+  refinement out of its debrief. The ceiling runs from the turn's own timestamp, so
   an old record's turn is past twelve hours already: raise `DELIVERER_OBSERVER_WAITING_MS` to walk the wait, and
   set it to the turn's age plus a few seconds to watch the ceiling finalise it. And keep
   `DELIVERER_OBSERVER_SETTLE_MS` below the idle bound once, because a refinement whose stages all read completed can

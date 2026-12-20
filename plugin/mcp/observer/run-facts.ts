@@ -67,6 +67,7 @@ import {
   plural,
   slugIn,
   TASK_TOOLS,
+  textRoundsAt,
   type Trace,
   type TraceDispatch,
   type TraceForkedSkill,
@@ -199,16 +200,17 @@ export interface HumanTime {
   /**
    * How many of `questionRounds` the run asked in text rather than through `AskUserQuestion`
    * (a-question-round-may-be-plain-text ticket 01). A count and nothing more: the questions inside
-   * a prose round are not counted, because that would tie this reading to one skill's numbering.
+   * a question round asked in text are not counted, because that would tie this reading to one
+   * skill's numbering.
    */
   readonly textRounds: number;
-  /** the questions the rounds asked through `AskUserQuestion` carried — those rounds only */
+  /** the questions the question rounds asked through `AskUserQuestion` carried — those alone */
   readonly questionsAsked: number;
   /** time between a question round and the human's answer, whichever way it was asked */
   readonly answerWaitMs: number;
   /**
-   * turns the human typed inside the run, the opening command excluded — and the answers to rounds
-   * asked in text excluded too, which are answers and not turns of the human's own
+   * turns the human typed inside the run, the opening command excluded — and the answers to
+   * question rounds asked in text excluded too, which are answers and not turns of the human's own
    */
   readonly typedTurns: number;
   /** time the run sat idle before each of those turns */
@@ -230,9 +232,10 @@ export interface HumanTime {
    * there rather than suspending the one bound that stops a watcher whose terminal really is gone.
    *
    * **A question asked in text is the same wait** (a-question-round-may-be-plain-text ticket 01): a
-   * refinement whose last act is a turn that ended as a question round — `textRoundsIn` says when
-   * one did — is waiting from that turn's last entry. An unanswered `AskUserQuestion` keeps its
-   * precedence, and the observer reads the one field either way.
+   * refinement whose last act is a turn that ended as a question round — `roundsAskedInText` says
+   * when one did — is waiting from that turn's last entry, whether that turn lies inside the extent
+   * or past an answer the extent ends on (`RunBounds.askingPastExtent`). An unanswered
+   * `AskUserQuestion` keeps its precedence, and the observer reads the one field either way.
    */
   readonly waitingSince: string | undefined;
 }
@@ -383,14 +386,19 @@ export interface RunFactsInput {
   readonly record: RecordFile;
   readonly dispatchRecords: readonly DispatchRecord[];
   readonly trace: Trace;
+  /**
+   * `runBoundsOf(record.entries)`, settled once for the trace and handed on here, so the trace's
+   * question rounds asked in text are the debrief's (a-question-round-may-be-plain-text review)
+   */
+  readonly bounds: RunBounds;
 }
 
 export function runFactsOf(input: RunFactsInput): RunFacts {
   const entries = input.record.entries;
-  const losses: string[] = [];
   // In this order, and the order is the criterion: the extent is settled first, the run's own
   // dispatches are picked out of the session's by it, and only then is anything counted.
-  const bounds = boundsOf(entries, losses);
+  const bounds = input.bounds;
+  const losses = [...bounds.losses];
   const window = entries.slice(bounds.firstIndex, bounds.lastIndex + 1);
   const dispatches = dispatchesInRun(entries, window, input.trace, losses);
   const extent = extentOf(bounds, window, dispatches, losses);
@@ -476,7 +484,7 @@ export function runFactsOf(input: RunFactsInput): RunFacts {
     ownTokens,
     spend,
     ownSpend,
-    human: humanTimeOf(window, bounds.firstIndex, bounds.textRounds),
+    human: humanTimeOf(window, bounds),
     taskUpdates,
     toolCalls,
     openedAt,
@@ -560,7 +568,15 @@ function skillInvokedBy(block: JsonObject): string | undefined {
 
 /* ─────────────────────────────────────── the extent ─────────────────────────────────────── */
 
-interface RunBounds {
+/**
+ * Where one **run** sits in its session's record, and what bounded it there.
+ *
+ * **Settled once per reading, and handed on** (a-question-round-may-be-plain-text review).
+ * `./distil.ts` settles it for the trace, whose question rounds asked in text have to be the
+ * debrief's, and `runFactsOf` takes that same object rather than reading the record a second time
+ * to arrive at it again.
+ */
+export interface RunBounds {
   readonly command: string | undefined;
   readonly firstIndex: number;
   readonly lastIndex: number;
@@ -582,6 +598,18 @@ interface RunBounds {
    * record — empty for any run but a refinement (a-question-round-may-be-plain-text ticket 01)
    */
   readonly textRounds: readonly TraceTextRound[];
+  /**
+   * A question round asked in text, past the extent's end, that the run is waiting on — or
+   * `undefined`, which is every other case.
+   *
+   * Only where the extent ends on an answer nothing of the run's has followed yet, and the run
+   * went on asking in text after it with no turn of the human's own in between: `runBoundsOf` says
+   * why such a stretch is outside the extent. It is read for **waiting** and for nothing else, so
+   * no figure counts it (a-question-round-may-be-plain-text review).
+   */
+  readonly askingPastExtent: TraceTextRound | undefined;
+  /** what settling the extent could not tell, written first among the facts' own losses */
+  readonly losses: readonly string[];
 }
 
 /**
@@ -609,16 +637,36 @@ interface RunBounds {
  * say a run is proceeding but cannot tell its continuation from somebody else's next afternoon —
  * which is why step 2 trusts them inside a ceiling the run's own signals set, and never to set it.
  *
- * **A refinement's answer typed to a question it asked in text closes neither step**
- * (a-question-round-may-be-plain-text ticket 01). The answer to an `AskUserQuestion` is a tool
- * result and never closed anything; the answer to the same question asked in prose is a turn the
- * human typed, and without this it would close the ceiling on the first one — the extent frozen at
- * the question, the debrief stuck on it while the grilling went on, and the wait never answered. So
- * `textRoundsIn` is read first, over everything up to a second command, and the turns it found
- * answering a round are passed over in steps 1 and 3. Every other turn the human typed closes them
- * as before, and a run that is not a refinement has no such turns.
+ * **A refinement's answer typed to a question round it asked in text closes neither step while
+ * the run goes on after it** (a-question-round-may-be-plain-text ticket 01, and its review). The
+ * answer to an `AskUserQuestion` is a tool result and never closed anything; the answer to the same
+ * question asked in text is a turn the human typed, and closing on it would freeze the extent at
+ * the question while the grilling went on. So `roundsAskedInText` is read first, over everything up
+ * to a second command, and an answer it found is passed over in steps 1 and 3 **where one of step
+ * 2's signals follows it** before the human types anything else. The first answer with none after
+ * it is the run's last entry for now: the ceiling closes just past it, so the question round it
+ * answers is answered and its wait is booked, and what the human's turn set off stays outside until
+ * the run shows itself again. Every other turn the human typed closes both steps as before, and a
+ * run that is not a refinement has no answers to pass over.
+ *
+ * **Why step 2's signals, and neither of the two readings beside them** (the review that bounded
+ * it). Not step 1's own signals: a grilling makes none — its entries stop carrying deliverer
+ * attribution once the grilling skill takes over, and nothing else it does is the plugin's own —
+ * so the live extent would freeze at the first answer until `spec-writer` was dispatched, and
+ * answering would carry neither the run nor its debrief on (the spec's story 10). And not a further
+ * question round asked in text: the human's own work after an abandoned refinement ends its turns
+ * exactly as a grilling does, and reading it as the run went on would book all of it — its spend,
+ * its turns as question rounds, its waits — to the refinement. That misreads content, where every
+ * misreading the spec accepts costs timing alone. **What this costs instead**, knowingly: a stretch
+ * of a grilling asked wholly in text with no sweep sent in it sits outside the extent until the
+ * run's next signal takes it back in, so a refinement killed inside one loses that stretch from its
+ * figures; and later work of the human's that itself makes those built-in calls is still taken in,
+ * as step 2 takes them inside the ceiling anyway. While such a stretch runs, `askingPastExtent` is
+ * what keeps the run read as **waiting** on its latest question round, so the timing holds even
+ * where the figures lag.
  */
-function boundsOf(entries: readonly JsonObject[], losses: string[]): RunBounds {
+export function runBoundsOf(entries: readonly JsonObject[]): RunBounds {
+  const losses: string[] = [];
   let firstIndex = 0;
   let command: string | undefined;
   for (const [index, entry] of entries.entries()) {
@@ -670,54 +718,50 @@ function boundsOf(entries: readonly JsonObject[], losses: string[]): RunBounds {
   // ticket 09). Scanned up to the second command and no further: an agent of the second run is
   // not this one's.
   const putBacks = putBacksIn(entries, firstIndex, ceiling);
+  // What each call up to the second command came to, paired once. Step 2's signals and the question
+  // rounds asked in text are both read off this one pairing (a-question-round-may-be-plain-text
+  // review), so a dispatch the extent counts as returned is the one a turn end stops waiting on.
+  const pairing = pairCalls(entries, firstIndex, ceiling);
+  const signals = signalsIn(entries, firstIndex, ceiling, pairing, putBacks);
   // Only a refinement asks in text, and only up to the second command, which is another run's
   // (a-question-round-may-be-plain-text ticket 01; the spec's **Scope**). A run resumed by prose has
   // no command to tell its kind by, so it is read as it always was.
-  const textRounds = command === ASKS_IN_TEXT ? textRoundsIn(entries, firstIndex, ceiling) : [];
-  const answers = new Set(textRounds.map((round) => round.answerIndex));
+  const asked =
+    command === REFINE_COMMAND ? roundsAskedInText(entries, firstIndex, ceiling, pairing) : [];
+  const answers = new Set<number>();
+  for (const round of asked) if (round.answerIndex !== undefined) answers.add(round.answerIndex);
   let lastOwn = firstIndex;
   for (let index = firstIndex; index < ceiling; index += 1) {
     if (isOwnSignal(entries[index] ?? {}) || putBacks.at.has(index)) lastOwn = index;
   }
+  let typedNext = ceiling;
   for (let index = lastOwn + 1; index < ceiling; index += 1) {
     if (typedText(entries[index] ?? {}) === undefined || answers.has(index)) continue;
-    ceiling = index;
-    ceilingReason = "the human typed something else next, and what follows is work of their own";
+    typedNext = index;
     break;
+  }
+  // Before that turn, the first answer to a question round asked in text that none of step 2's
+  // signals follows: the run's last entry until one does (the review that bounded it, above).
+  const followed = lastSignalBefore(signals, typedNext, firstIndex);
+  let trailing: number | undefined;
+  for (let index = Math.max(lastOwn, followed) + 1; index < typedNext; index += 1) {
+    if (!answers.has(index)) continue;
+    trailing = index;
+    break;
+  }
+  const nothingElseTyped = typedNext === ceiling;
+  if (trailing !== undefined) {
+    ceiling = trailing + 1;
+    ceilingReason =
+      "the human answered a question round the run asked in text there, and nothing of the " +
+      "run's own has followed the answer yet";
+  } else if (typedNext < ceiling) {
+    ceiling = typedNext;
+    ceilingReason = "the human typed something else next, and what follows is work of their own";
   }
 
   // ── step 2: the last entry inside the ceiling that is mechanically the run's ──
-  const raised = new Set<string>();
-  let lastSignal = firstIndex;
-  for (let index = firstIndex; index < ceiling; index += 1) {
-    const entry = entries[index];
-    if (entry === undefined) continue;
-    if (stringField(entry, "attributionPlugin") === "deliverer") lastSignal = index;
-    for (const block of toolUses(entry)) {
-      const name = stringField(block, "name") ?? "";
-      const id = stringField(block, "id");
-      const machinery =
-        name === "Agent" ||
-        name === "AskUserQuestion" ||
-        TASK_TOOLS.has(name) ||
-        isReviewTool(name) ||
-        (id !== undefined && putBacks.ids.has(id));
-      if (machinery) {
-        lastSignal = index;
-        if (id !== undefined) raised.add(id);
-      }
-    }
-    for (const block of contentBlocks(objectField(entry, "message"))) {
-      const answers = stringField(block, "tool_use_id");
-      if (answers !== undefined && raised.has(answers)) lastSignal = index;
-    }
-    // A dispatch launched in the background reports back as a `<task-notification>` carrying the
-    // tool-use id of the `Agent` call that started it, so it is the run's however late it lands.
-    // A put-back's continue reports back the same way, under the `SendMessage`'s own id, and that
-    // notification is the put-back's return.
-    const notified = notifiedToolUse(entry);
-    if (notified !== undefined && raised.has(notified)) lastSignal = index;
-  }
+  const lastSignal = lastSignalBefore(signals, ceiling, firstIndex);
 
   // ── step 3: forward through what the orchestrator wrote after it ──
   let lastIndex = ceiling - 1;
@@ -728,6 +772,9 @@ function boundsOf(entries: readonly JsonObject[], losses: string[]): RunBounds {
     boundedBy = "the human typed something else next, and what follows is work of their own";
     break;
   }
+  // Past an answer the extent ends on, the run may go on asking in text with nothing else typed in
+  // between: the latest such question round is waited on, though no figure counts it yet.
+  const latest = asked.at(-1);
   return {
     command,
     firstIndex,
@@ -736,24 +783,143 @@ function boundsOf(entries: readonly JsonObject[], losses: string[]): RunBounds {
     total: entries.length,
     secondRunAt: second,
     putBacks: [...putBacks.at].filter((index) => index <= lastIndex),
-    textRounds: textRounds.filter((round) => round.askedIndex <= lastIndex),
+    textRounds: asked.filter((round) => round.askedIndex <= lastIndex),
+    askingPastExtent:
+      trailing === lastIndex &&
+      nothingElseTyped &&
+      latest !== undefined &&
+      latest.answerIndex === undefined &&
+      latest.askedIndex > lastIndex
+        ? latest
+        : undefined,
+    losses,
   };
 }
 
+/* ─────────────────────────────────── what each call came to ─────────────────────────────────── */
+
+/** One tool call of the run's own thread, and the entries that answered it and reported it back. */
+interface PairedCall {
+  readonly index: number;
+  readonly id: string | undefined;
+  readonly block: JsonObject;
+  /** every entry carrying a tool result for it, whatever its kind */
+  readonly answeredAt: number[];
+  /** the first `user` entry carrying its result, which is where the host says what it came to */
+  result: { readonly index: number; readonly entry: JsonObject } | undefined;
+  /** every entry whose `<task-notification>` names its tool-use id */
+  readonly notifiedAt: number[];
+}
+
 /**
- * The tool-use id a `<task-notification>` names, where this entry is one.
+ * Every tool call between two positions in a record, each paired with what came of it.
  *
- * **The pairing the extent already made, named so it can be made once more without a second idea of
- * it** (a-question-round-may-be-plain-text ticket 01). A background dispatch reports back under
- * the tool-use id of the `Agent` call that started it, and a put-back's continue under its
- * `SendMessage`'s; step 2 above reads that as the run's own signal, and `textRoundsIn` below reads
- * the same match as the dispatch no longer being in flight.
+ * **The one pairing the extent and the question rounds asked in text both read**
+ * (a-question-round-may-be-plain-text review). A dispatch launched in the background reports back
+ * as a `<task-notification>` carrying the tool-use id of the `Agent` call that started it, and a
+ * continue's under its `SendMessage`'s; step 2 reads either as the run's own signal however late it
+ * lands, and `roundsAskedInText` reads the same match as the work no longer being in flight.
  */
+interface CallPairing {
+  readonly calls: readonly PairedCall[];
+  /**
+   * Where a `<task-notification>` names each agent by its `<task-id>`, in record order. The first
+   * notification of each call only: the host writes one twice, `enqueue` then `remove`, and the
+   * second can land after a message the orchestrator sent once the first had told it the agent was
+   * done.
+   */
+  readonly agentNotifiedAt: ReadonlyMap<string, readonly number[]>;
+}
+
+function pairCalls(entries: readonly JsonObject[], from: number, to: number): CallPairing {
+  const calls: PairedCall[] = [];
+  const byId = new Map<string, PairedCall>();
+  const agentNotifiedAt = new Map<string, number[]>();
+  const notifiedBefore = new Set<string>();
+  for (let index = Math.max(from, 0); index < Math.min(to, entries.length); index += 1) {
+    const entry = entries[index] ?? {};
+    for (const block of toolUses(entry)) {
+      const id = stringField(block, "id");
+      const call = { index, id, block, answeredAt: [], result: undefined, notifiedAt: [] };
+      calls.push(call);
+      if (id !== undefined) byId.set(id, call);
+    }
+    const userEntry = stringField(entry, "type") === "user";
+    for (const block of contentBlocks(objectField(entry, "message"))) {
+      const id = stringField(block, "tool_use_id");
+      const call = id === undefined ? undefined : byId.get(id);
+      if (call === undefined) continue;
+      call.answeredAt.push(index);
+      if (userEntry) call.result ??= { index, entry };
+    }
+    const notified = notifiedToolUse(entry);
+    if (notified === undefined) continue;
+    byId.get(notified)?.notifiedAt.push(index);
+    const agent = notifiedAgent(entry);
+    if (agent === undefined || notifiedBefore.has(notified)) continue;
+    notifiedBefore.add(notified);
+    agentNotifiedAt.set(agent, [...(agentNotifiedAt.get(agent) ?? []), index]);
+  }
+  return { calls, agentNotifiedAt };
+}
+
+/**
+ * Step 2's signals between two positions, ascending: every entry that is mechanically the run's.
+ *
+ * An entry carrying deliverer attribution; a call to the machinery a run drives — a dispatch, an
+ * `AskUserQuestion`, a task update, a review call, a put-back; and every entry that answered one of
+ * those or reported it back.
+ */
+function signalsIn(
+  entries: readonly JsonObject[],
+  from: number,
+  to: number,
+  pairing: CallPairing,
+  putBacks: PutBacks,
+): number[] {
+  const at = new Set<number>();
+  for (let index = Math.max(from, 0); index < Math.min(to, entries.length); index += 1) {
+    if (stringField(entries[index] ?? {}, "attributionPlugin") === "deliverer") at.add(index);
+  }
+  for (const call of pairing.calls) {
+    const name = stringField(call.block, "name") ?? "";
+    const machinery =
+      name === "Agent" ||
+      name === "AskUserQuestion" ||
+      TASK_TOOLS.has(name) ||
+      isReviewTool(name) ||
+      (call.id !== undefined && putBacks.ids.has(call.id));
+    if (!machinery) continue;
+    at.add(call.index);
+    if (call.id === undefined) continue;
+    for (const index of call.answeredAt) at.add(index);
+    for (const index of call.notifiedAt) at.add(index);
+  }
+  return [...at].sort((a, b) => a - b);
+}
+
+/** The last of `signals` before `limit`, and `floor` where there is none. */
+function lastSignalBefore(signals: readonly number[], limit: number, floor: number): number {
+  let last = floor;
+  for (const index of signals) {
+    if (index >= limit) break;
+    last = Math.max(last, index);
+  }
+  return last;
+}
+
+/** The tool-use id a `<task-notification>` names, where this entry is one. */
 function notifiedToolUse(entry: JsonObject): string | undefined {
   const content = stringField(entry, "content");
   return content === undefined
     ? undefined
     : /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(content)?.[1];
+}
+
+/** The agent a `<task-notification>` names by its `<task-id>`, where this entry is one. */
+function notifiedAgent(entry: JsonObject): string | undefined {
+  const content = stringField(entry, "content");
+  return content === undefined ? undefined : /<task-id>([^<]+)<\/task-id>/.exec(content)?.[1];
 }
 
 /** The plugin's own commands, as the host writes one into the prompt that ran it. */
@@ -767,25 +933,13 @@ function indexOfOwnCommand(entries: readonly JsonObject[], from: number): number
   return undefined;
 }
 
-/* ──────────────────────────── the question rounds asked in text ──────────────────────────── */
+/* ─────────────────────────────── question rounds asked in text ─────────────────────────────── */
 
 /** The one command whose runs may ask in text: delivery stays unattended (the spec's **Scope**). */
-const ASKS_IN_TEXT = "/deliverer:refine";
+const REFINE_COMMAND = "/deliverer:refine";
 
 /** What a refinement's **report** names, and what makes the turn naming it the run being over. */
-const RUN_IS_OVER = "/deliverer:build";
-
-/**
- * The question rounds a run's record holds inside its extent, as positions in that record — the
- * reading `./distil.ts` hands the trace, so the trace's rounds are the debrief's
- * (a-question-round-may-be-plain-text ticket 01).
- *
- * Off `boundsOf` and nothing else, because a turn end is only a round inside the extent of a
- * refinement, and the extent is settled there. The losses it records are the facts' to write.
- */
-export function textRoundsOf(entries: readonly JsonObject[]): readonly TraceTextRound[] {
-  return boundsOf(entries, []).textRounds;
-}
+const BUILD_COMMAND = "/deliverer:build";
 
 /**
  * Every turn in `[from, to)` that ended as a **question round** asked in text, and the turn the
@@ -794,14 +948,12 @@ export function textRoundsOf(entries: readonly JsonObject[]): readonly TraceText
  *
  * **A turn ended, and three things were true when it did**:
  *
- *  - **no dispatch was in flight**: every `Agent` call had its result, and every one that went to
- *    the background — and every `SendMessage` that continued an agent — had the
- *    `<task-notification>` naming its tool-use id, which is `notifiedToolUse`'s pairing and the one
- *    the extent already makes. Every `SendMessage` is waited on, a sweep's continue as much as a
- *    put-back's: one that never reports back leaves the run read as it was before this reading
- *    existed, which is the direction to err in;
- *  - **no `AskUserQuestion` was unanswered**, so a tool round keeps its precedence and its own
- *    reading;
+ *  - **no dispatch was in flight**, read off `pairing` — the extent's own pairing of each call with
+ *    its result and its `<task-notification>`, never a second one of this reading's own
+ *    (a-question-round-may-be-plain-text review). `openUntil` says when each dispatch and each
+ *    continue stops being waited on;
+ *  - **no `AskUserQuestion` was unanswered**, so a question round asked through the tool keeps its
+ *    precedence and its own reading;
  *  - **nothing the run said in that turn named `/deliverer:build`** — a refinement's report ends on
  *    that command, so naming it is the run being over rather than a question.
  *
@@ -813,20 +965,28 @@ export function textRoundsOf(entries: readonly JsonObject[]): readonly TraceText
  * a turn the human typed, or a notification waking it.
  *
  * **Not a model, and it knowingly misreads three shapes**, each costing timing and never content
- * (the spec's **Accepted misreadings**): a round asked while a **sweep** still runs counts only from
- * the turn after the sweep lands; a refinement that stops early, on a missing skill say, reads as
- * asking; and the human typing "continue" after such a turn is booked as an answer.
+ * (the spec's **Accepted misreadings**): a question round asked while a **sweep** still runs counts
+ * only from the turn after the sweep lands; a refinement that stops early, on a missing skill say,
+ * reads as asking; and the human typing "continue" after such a turn is booked as an answer.
  *
  * Shape only, as everything about the human's time is: positions and timestamps, no word of the
  * turn or the answer (ADR-0018).
  */
-function textRoundsIn(entries: readonly JsonObject[], from: number, to: number): TraceTextRound[] {
+function roundsAskedInText(
+  entries: readonly JsonObject[],
+  from: number,
+  to: number,
+  pairing: CallPairing,
+): TraceTextRound[] {
+  const spans = pairing.calls.flatMap((call) => {
+    const until = openUntil(call, pairing);
+    return until === null ? [] : [{ from: call.index, until }];
+  });
+  const waitedOnAt = (index: number): boolean =>
+    spans.some((span) => span.from < index && (span.until === undefined || span.until > index));
   const rounds: TraceTextRound[] = [];
-  const dispatched = new Set<string>();
-  const inFlight = new Set<string>();
-  const unanswered = new Set<string>();
   let namesTheEnd = false;
-  /** the run's last entry if it could end a turn, and whether the turn would be a round if it did */
+  /** the run's last entry if it could end a turn, and whether its turn would be a question round */
   let turnEnd: { readonly index: number; readonly at: string | undefined; readonly asks: boolean }
     | undefined;
   for (let index = Math.max(from, 0); index < Math.min(to, entries.length); index += 1) {
@@ -837,20 +997,11 @@ function textRoundsIn(entries: readonly JsonObject[], from: number, to: number):
       let called = false;
       for (const block of contentBlocks(objectField(entry, "message"))) {
         const kind = stringField(block, "type");
-        if (kind === "text") {
-          const text = stringField(block, "text") ?? "";
-          said ||= text.trim() !== "";
-          namesTheEnd ||= text.includes(RUN_IS_OVER);
-          continue;
-        }
-        if (kind !== "tool_use") continue;
-        called = true;
-        const id = stringField(block, "id");
-        const name = stringField(block, "name");
-        if (id === undefined) continue;
-        if (name === "AskUserQuestion") unanswered.add(id);
-        if (name === "Agent") dispatched.add(id);
-        if (name === "Agent" || name === "SendMessage") inFlight.add(id);
+        if (kind === "tool_use") called = true;
+        if (kind !== "text") continue;
+        const text = stringField(block, "text") ?? "";
+        said ||= text.trim() !== "";
+        namesTheEnd ||= text.includes(BUILD_COMMAND);
       }
       const stopping = stringField(objectField(entry, "message"), "stop_reason") !== "tool_use";
       turnEnd =
@@ -858,46 +1009,33 @@ function textRoundsIn(entries: readonly JsonObject[], from: number, to: number):
           ? {
               index,
               at: stringField(entry, "timestamp"),
-              asks: inFlight.size === 0 && unanswered.size === 0 && !namesTheEnd,
+              asks: !waitedOnAt(index) && !namesTheEnd,
             }
           : undefined;
       continue;
     }
-    if (type === "user") {
-      let results = false;
-      for (const block of contentBlocks(objectField(entry, "message"))) {
-        const id = stringField(block, "tool_use_id");
-        if (id === undefined) continue;
-        results = true;
-        unanswered.delete(id);
-        // A foreground dispatch is over when its result lands, a background one only when its
-        // notification does. A continue whose result says it failed continued nothing
-        // (`putBacksIn`), so it is waited on no longer either.
-        if (dispatched.has(id) && !launchedInBackground(entry)) inFlight.delete(id);
-        if (objectField(entry, "toolUseResult")?.["success"] === false) inFlight.delete(id);
-      }
-      if (results) {
-        turnEnd = undefined;
-        continue;
-      }
-      if (typedText(entry) !== undefined) {
-        if (turnEnd?.asks === true) {
-          rounds.push({
-            askedIndex: turnEnd.index,
-            askedAt: turnEnd.at,
-            answerIndex: index,
-            answeredAt: stringField(entry, "timestamp"),
-          });
-        }
-        turnEnd = undefined;
-      }
-      // A turn the human typed, or a notification waking the orchestrator, starts a new turn; the
-      // host's own preamble before either does not.
-      if (entry["isMeta"] !== true) namesTheEnd = false;
+    if (type !== "user") continue;
+    const results = contentBlocks(objectField(entry, "message")).some(
+      (block) => stringField(block, "tool_use_id") !== undefined,
+    );
+    if (results) {
+      turnEnd = undefined;
       continue;
     }
-    const notified = notifiedToolUse(entry);
-    if (notified !== undefined) inFlight.delete(notified);
+    if (typedText(entry) !== undefined) {
+      if (turnEnd?.asks === true) {
+        rounds.push({
+          askedIndex: turnEnd.index,
+          askedAt: turnEnd.at,
+          answerIndex: index,
+          answeredAt: stringField(entry, "timestamp"),
+        });
+      }
+      turnEnd = undefined;
+    }
+    // A turn the human typed, or a notification waking the orchestrator, starts a new turn; the
+    // host's own preamble before either does not.
+    if (entry["isMeta"] !== true) namesTheEnd = false;
   }
   if (turnEnd?.asks === true) {
     rounds.push({
@@ -908,6 +1046,47 @@ function textRoundsIn(entries: readonly JsonObject[], from: number, to: number):
     });
   }
   return rounds;
+}
+
+/**
+ * Where one call stops keeping a turn end from being a question round asked in text: the entry
+ * that releases it, `undefined` while nothing has, and `null` for a call no turn end waits on.
+ *
+ *  - **An `AskUserQuestion`** is waited on until its answer lands.
+ *  - **A dispatch** until its result where it ran in the foreground, and until the
+ *    `<task-notification>` naming it where it went to the background.
+ *  - **A continue** — every `SendMessage`, a sweep's as much as a put-back's — until the
+ *    notification naming it, or sooner on two shapes (a-question-round-may-be-plain-text review).
+ *    Its result names no agent it resumed: the agent was still running, the message joined that
+ *    task, and the task is waited on under its own id. Or a later notification names the agent it
+ *    went to: an agent that has reported back is running nothing sent to it before. Every one of
+ *    the 277 continues in the run records on the machine this was measured on that never had a
+ *    notification of its own — 4 of them, behind each of which every later turn end read as a
+ *    dispatch wait — was the first shape and was followed by the second.
+ *  - **Any of them whose result says `success: false`** started nothing (`putBacksIn`).
+ */
+function openUntil(call: PairedCall, pairing: CallPairing): number | undefined | null {
+  const name = stringField(call.block, "name");
+  if (call.id === undefined) return null;
+  if (name !== "AskUserQuestion" && name !== "Agent" && name !== "SendMessage") return null;
+  const result = call.result;
+  if (name === "AskUserQuestion") return result?.index;
+  const outcome = objectField(result?.entry, "toolUseResult");
+  const releases = call.notifiedAt.slice(0, 1);
+  if (result !== undefined && outcome?.["success"] === false) releases.push(result.index);
+  if (name === "Agent") {
+    if (result !== undefined && !launchedInBackground(result.entry)) releases.push(result.index);
+  } else {
+    if (result !== undefined && outcome !== undefined && outcome["resumedAgentId"] === undefined) {
+      releases.push(result.index);
+    }
+    const input = objectField(call.block, "input");
+    const agent = stringField(input, "to") ?? stringField(input, "recipient");
+    const reported = agent === undefined ? undefined : pairing.agentNotifiedAt.get(agent);
+    const after = reported?.find((index) => index > call.index);
+    if (after !== undefined) releases.push(after);
+  }
+  return releases.length === 0 ? undefined : Math.min(...releases);
 }
 
 /**
@@ -1753,29 +1932,21 @@ interface PendingQuestion {
  * never a second reading of the record. What comes out of it is `waitingSince` above, which is a
  * timestamp and nothing else.
  *
- * **A round asked in text is a question round too** (a-question-round-may-be-plain-text ticket 01).
- * `textRounds` are `boundsOf`'s, as positions in the session's record, so `offset` — where the
- * window starts in it — places them here. Each one is counted as a round and as asked in text, and
- * its answer, a turn the human typed, is booked as the wait on that round rather than as a turn of
- * their own or as idle time. Its questions are not counted: what a prose round asks is the run's
- * prose, and counting inside it would tie this reading to a format the plugin does not prescribe.
+ * **A question round asked in text is a question round too** (a-question-round-may-be-plain-text
+ * ticket 01). The bounds carry them as positions in the session's record, and the window starts at
+ * `bounds.firstIndex` in it. Each one is counted as a question round and as asked in text, and its
+ * answer, a turn the human typed, is booked as the wait on it rather than as a turn of their own or
+ * as idle time. Its questions are not counted: what it asks is the run's prose, and counting inside
+ * it would tie this reading to a format the plugin does not prescribe.
  *
  * Shape only. No subject, no header, no word of a question or an answer travels out of here:
  * ADR-0018's bound, and user story 8.
  */
-function humanTimeOf(
-  window: readonly JsonObject[],
-  offset: number,
-  textRounds: readonly TraceTextRound[],
-): HumanTime {
+function humanTimeOf(window: readonly JsonObject[], bounds: RunBounds): HumanTime {
   const asked = new Map<string, { at: string | undefined; questions: number }>();
-  const askedInText = new Set(textRounds.map((round) => round.askedIndex - offset));
-  const answeredInText = new Map<number, TraceTextRound>();
-  for (const round of textRounds) {
-    if (round.answerIndex !== undefined) answeredInText.set(round.answerIndex - offset, round);
-  }
+  const inText = textRoundsAt(bounds.textRounds, bounds.firstIndex);
   let questionRounds = 0;
-  let inText = 0;
+  let textRounds = 0;
   let questionsAsked = 0;
   let answerWaitMs = 0;
   let typedTurns = 0;
@@ -1808,11 +1979,11 @@ function humanTimeOf(
       // its answer is not one the run is waiting on (ticket 03; D5).
       if (id === pending?.id) pending = undefined;
     }
-    if (askedInText.has(index)) {
+    if (inText.asked.has(index)) {
       questionRounds += 1;
-      inText += 1;
+      textRounds += 1;
     }
-    const answering = answeredInText.get(index);
+    const answering = inText.answered.get(index);
     if (answering !== undefined) {
       answerWaitMs += Math.max(0, elapsed(answering.askedAt, at) ?? 0);
     } else if (index > 0 && typedText(entry) !== undefined) {
@@ -1824,20 +1995,18 @@ function humanTimeOf(
     if (at !== undefined && stringField(entry, "type") !== "queue-operation") previousAt = at;
   }
 
-  // A round asked in text and not answered yet is waited on exactly as a pending `AskUserQuestion`
-  // is, while it is the run's own last act — and only where no tool question already is, which is
-  // the precedence the spec gives the tool round (a-question-round-may-be-plain-text ticket 01).
-  // Only the last round can be unanswered: any turn of the run's after a turn end ends the wait.
-  const lastInText = textRounds.at(-1);
-  const waitingInText =
-    lastInText !== undefined &&
-    lastInText.answerIndex === undefined &&
-    isTheRunsLastAct(window, lastInText.askedIndex - offset)
-      ? lastInText.askedAt
-      : undefined;
+  // A question round asked in text and not answered yet is waited on exactly as a pending
+  // `AskUserQuestion` is — and only where no tool question already is, which is the precedence the
+  // spec gives a question round asked through the tool (a-question-round-may-be-plain-text ticket
+  // 01). Only the last one can be unanswered, and it is the run's own last act by construction:
+  // `roundsAskedInText` drops a turn end the moment the run takes another turn. Past an answer the
+  // extent ends on, the one the run went on to ask is the same wait (the review that bounded it).
+  const latest = bounds.textRounds.at(-1);
+  const askingInText =
+    latest !== undefined && latest.answerIndex === undefined ? latest : bounds.askingPastExtent;
   return {
     questionRounds,
-    textRounds: inText,
+    textRounds,
     questionsAsked,
     answerWaitMs,
     typedTurns,
@@ -1846,7 +2015,7 @@ function humanTimeOf(
     waitingSince:
       pending !== undefined && isTheRunsLastAct(window, pending.index)
         ? pending.at
-        : waitingInText,
+        : askingInText?.askedAt,
   };
 }
 

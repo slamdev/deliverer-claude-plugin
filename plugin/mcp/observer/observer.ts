@@ -402,9 +402,10 @@ export async function observeRun(options: ObserveOptions): Promise<ObserveOutcom
     //
     // **A refinement's question asked in text is the same wait** (a-question-round-may-be-plain-text
     // ticket 01): `waitingSince` carries the timestamp of the turn that asked it, so everything
-    // below reads it exactly as it reads a pending tool question. Unlike a tool round, it is a real
-    // turn boundary — the `Stop` hook fires as it goes out and the typed answer is a prompt — and
-    // the stop finalises nothing and announces nothing because nothing here has finalised.
+    // below reads it exactly as it reads a pending tool question. Unlike a question round asked
+    // through the tool, it is a real turn boundary — the `Stop` hook fires as it goes out and the
+    // typed answer is a prompt — and the stop finalises nothing and announces nothing because
+    // nothing here has finalised.
     //
     // **`lastFacts` and not `written`, and that distinction is the whole of whether any of this
     // fires.** The `writeWhen` gate in `read()` holds a run that has not named its **epic** yet off
@@ -444,9 +445,10 @@ export async function observeRun(options: ObserveOptions): Promise<ObserveOutcom
     // **Never while the run is waiting** (a-question-round-may-be-plain-text ticket 01). A pending
     // `AskUserQuestion` never met it — a run whose last act is a tool call does not close with
     // prose, so it never reads `finished` — but a question asked in text is prose, and a refinement
-    // whose stages all read completed can still be asking one: its fork round, say. Walked on a
-    // refinement cut to end on such a turn, this finalised and announced the debrief at the settle
-    // bound with the facts saying the run was waiting. A wait that runs out is `waitedOut` above.
+    // whose stages all read completed can still be asking one: the question round that closes a
+    // report's forks, say. Walked on a refinement cut to end on such a turn, this finalised and
+    // announced the debrief at the settle bound with the facts saying the run was waiting. A wait
+    // that runs out is `waitedOut` above.
     const settled =
       !waiting &&
       lastFacts?.ending.kind === "finished" &&

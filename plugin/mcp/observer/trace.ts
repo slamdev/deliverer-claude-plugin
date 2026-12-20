@@ -309,8 +309,8 @@ export interface TraceForkedSkill {
  * it (a-question-round-may-be-plain-text ticket 01; the spec's **The rule both readers apply**).
  *
  * **Positions and timestamps, and nothing the turn said.** The run's prose is already on its own
- * line, so a round carries where it sits and never what it asked (ADR-0018). Found by
- * `./run-facts.ts`'s `textRoundsOf`, which is where the extent it has to lie inside is settled, and
+ * line, so a question round carries where it sits and never what it asked (ADR-0018). Found by
+ * `./run-facts.ts`'s `runBoundsOf`, which is where the extent it has to lie inside is settled, and
  * handed to `buildTrace` so the trace and the debrief count off the one reading.
  */
 export interface TraceTextRound {
@@ -327,7 +327,7 @@ export interface TraceCounts {
   readonly ownEntries: number;
   readonly dispatchEntries: number;
   readonly dispatches: number;
-  /** every round, whichever way it was asked */
+  /** every question round, whichever way it was asked */
   readonly questionRounds: number;
   /** how many of `questionRounds` were asked in text (a-question-round-may-be-plain-text) */
   readonly textRounds: number;
@@ -463,10 +463,51 @@ export interface DistilInput {
   readonly budgetChars: number;
   /**
    * The question rounds the run asked in text, as positions in `record` — read off the extent by
-   * `./run-facts.ts`'s `textRoundsOf`, because a turn end is only a round inside a refinement's own
-   * extent and this module knows no extent (a-question-round-may-be-plain-text ticket 01).
+   * `./run-facts.ts`'s `runBoundsOf`, because a turn end is only a question round inside a
+   * refinement's own extent and this module knows no extent (a-question-round-may-be-plain-text
+   * ticket 01).
    */
   readonly textRounds: readonly TraceTextRound[];
+}
+
+/**
+ * Where each question round asked in text sits, by the position of the turn that asked it and by
+ * the position of the answer typed to it.
+ *
+ * **The one lookup the trace and the human-time figures read those rounds through**
+ * (a-question-round-may-be-plain-text review), so the line the trace prints and the figure the
+ * debrief counts are found the same way. `offset` is where the caller's own list starts in the
+ * session's record: `buildTrace` walks the whole record and passes none, the facts walk the run's
+ * window and pass where it starts.
+ */
+export function textRoundsAt(
+  rounds: readonly TraceTextRound[],
+  offset = 0,
+): {
+  readonly asked: ReadonlyMap<number, TraceTextRound>;
+  readonly answered: ReadonlyMap<number, TraceTextRound>;
+} {
+  const asked = new Map<number, TraceTextRound>();
+  const answered = new Map<number, TraceTextRound>();
+  for (const round of rounds) {
+    asked.set(round.askedIndex - offset, round);
+    if (round.answerIndex !== undefined) answered.set(round.answerIndex - offset, round);
+  }
+  return { asked, answered };
+}
+
+/**
+ * How many of a run's question rounds were asked in text, as the clause that follows their count:
+ * `, 2 of them asked in text`, `, all asked in text`, and nothing at all where none were.
+ *
+ * **One wording for the trace's header, the debrief's line and the judge's prompt**
+ * (a-question-round-may-be-plain-text review), which all say the same thing. Nothing where none
+ * were asked in text, so a run asked wholly through the tool reads exactly as it always did.
+ */
+export function askedInTextClause(questionRounds: number, textRounds: number): string {
+  if (textRounds === 0) return "";
+  if (textRounds < questionRounds) return `, ${textRounds} of them asked in text`;
+  return questionRounds === 1 ? ", asked in text" : ", all asked in text";
 }
 
 /**
@@ -593,10 +634,10 @@ export function buildTrace(input: DistilInput): Trace {
   let toolCalls = 0;
   let slug: string | undefined;
   let lastSlug: string | undefined;
-  // A round asked in text is numbered with the rest, in the order it was asked, and its answer is
-  // the turn the human typed after it (a-question-round-may-be-plain-text ticket 01).
-  const askedInText = new Map(input.textRounds.map((round) => [round.askedIndex, round]));
-  const answeredInText = new Map<number, { round: TraceTextRound; ordinal: number }>();
+  // A question round asked in text is numbered with the rest, in the order it was asked, and its
+  // answer is the turn the human typed after it (a-question-round-may-be-plain-text ticket 01).
+  const inText = textRoundsAt(input.textRounds);
+  const ordinals = new Map<TraceTextRound, number>();
 
   for (const [index, entry] of own.entries()) {
     const at = stringField(entry, "timestamp");
@@ -736,13 +777,14 @@ export function buildTrace(input: DistilInput): Trace {
           dispatch: undefined,
         });
       }
-      // **A round asked in text is a question line of its own, after the turn that asked it**
-      // (a-question-round-may-be-plain-text ticket 01). It carries no excerpt: what it asked is the
-      // run's prose, already on the line above, and a second copy is a second thing to leak.
-      const inText = askedInText.get(index);
-      if (inText !== undefined) {
+      // **A question round asked in text is a question line of its own, after the turn that asked
+      // it** (a-question-round-may-be-plain-text ticket 01). It carries no excerpt: what it asked is
+      // the run's prose, already on the line above, and a second copy is a second thing to leak.
+      const asked = inText.asked.get(index);
+      if (asked !== undefined) {
         questionRounds += 1;
         textRounds += 1;
+        ordinals.set(asked, questionRounds);
         lines.push({
           at,
           kind: "question",
@@ -751,22 +793,20 @@ export function buildTrace(input: DistilInput): Trace {
           excerpt: "",
           dispatch: undefined,
         });
-        if (inText.answerIndex !== undefined) {
-          answeredInText.set(inText.answerIndex, { round: inText, ordinal: questionRounds });
-        }
       }
       continue;
     }
 
     if (type === "user") {
       // Its answer is the human's own line below, so this one carries the wait and no excerpt.
-      const answering = answeredInText.get(index);
-      if (answering !== undefined) {
+      const answering = inText.answered.get(index);
+      const ordinal = answering === undefined ? undefined : ordinals.get(answering);
+      if (answering !== undefined && ordinal !== undefined) {
         lines.push({
           at,
           kind: "answered",
-          label: `round ${answering.ordinal}`,
-          detail: `waited on the human for ${formatDuration(elapsed(answering.round.askedAt, at))}`,
+          label: `round ${ordinal}`,
+          detail: `waited on the human for ${formatDuration(elapsed(answering.askedAt, at))}`,
           excerpt: "",
           dispatch: undefined,
         });

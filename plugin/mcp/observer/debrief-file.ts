@@ -27,7 +27,14 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { NO_TOKENS, type TokenTotals } from "./records.ts";
-import { formatDuration, plural, tokenDetail, type Trace, type TraceDispatch } from "./trace.ts";
+import {
+  askedInTextClause,
+  formatDuration,
+  plural,
+  tokenDetail,
+  type Trace,
+  type TraceDispatch,
+} from "./trace.ts";
 import { observationDirectory, writeFileAtomically } from "./trace-file.ts";
 import {
   epicName,
@@ -1072,23 +1079,20 @@ function wrap(prefix: string, text: string, indent: string): readonly string[] {
 /**
  * How many question rounds the run put to its human, and what they carried.
  *
- * **A round asked in text is counted and never opened** (a-question-round-may-be-plain-text ticket
- * 01). The line says how many of the rounds were asked in text and counts the questions of the
- * rest alone, because the questions inside a prose round are the run's own words, and counting them
- * would tie this figure to one skill's numbering. No word of any round is here (ADR-0018). A run
- * that asked nothing in text reads exactly as it always did.
+ * **A question round asked in text is counted and never opened** (a-question-round-may-be-plain-text
+ * ticket 01). The line says how many of the question rounds were asked in text and counts the
+ * questions of the rest alone, because the questions inside one asked in text are the run's own
+ * words, and counting them would tie this figure to one skill's numbering. No word of any question
+ * round is here (ADR-0018). A run that asked nothing in text reads exactly as it always did.
  */
 function questionRoundsLine(facts: RunFacts): string {
   const { questionRounds, questionsAsked, textRounds } = facts.human;
   if (questionRounds === 0) return "0 — the run asked nothing";
   const questions = plural(questionsAsked, "question", "questions");
   if (textRounds === 0) return `${questionRounds}, carrying ${questions} in all`;
+  const inText = `${questionRounds}${askedInTextClause(questionRounds, textRounds)}`;
   const rest = questionRounds - textRounds;
-  if (rest === 0) return `${questionRounds}, ${questionRounds === 1 ? "" : "all "}asked in text`;
-  return (
-    `${questionRounds}, ${textRounds} of them asked in text, and the other ${rest} carrying ` +
-    `${questions} in all`
-  );
+  return rest === 0 ? inText : `${inText}, and the other ${rest} carrying ${questions} in all`;
 }
 
 /** What the run cost its human in time, and nothing about what either of them said. */

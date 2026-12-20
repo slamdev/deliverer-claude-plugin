@@ -17,6 +17,7 @@
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  askedInTextClause,
   formatDuration,
   tokenDetail,
   UNKNOWN_STAMP,
@@ -248,7 +249,7 @@ export function renderTrace(trace: Trace): string {
     row(
       "question rounds",
       `${trace.counts.questionRounds}` +
-        (trace.counts.textRounds === 0 ? "" : ` (${trace.counts.textRounds} asked in text)`),
+        askedInTextClause(trace.counts.questionRounds, trace.counts.textRounds),
     ),
   );
   out.push(
