@@ -10,7 +10,7 @@
  *   call itself — every question with its header, its options and their descriptions, and whether
  *   it takes more than one answer. The answers go back through the same callback, where they reach
  *   the model verbatim.
- * - **As prose.** The **orchestrator** writes its questions and ends its turn. The run driver tells
+ * - **In text.** The **orchestrator** writes its questions and ends its turn. The run driver tells
  *   that turn from one ended to wait on a **dispatch** by a fixed rule (`./run.ts`), and hands this
  *   seat the orchestrator's own prose since the human last spoke. One free-text message comes back
  *   and is typed in as the human's next turn — or the word that nothing was asked, and then nothing
@@ -34,17 +34,17 @@
  * On `sonnet`, because answering from a brief is a reading task it performs many times per run.
  *
  * **A fallback is recorded, never hidden.** If the responder cannot answer — it failed, or it
- * answered nothing for a question — the recommended option goes back, or for a round asked in prose
- * a message taking every recommended answer, so the run is not left hanging on a seat that never
- * answers. The record says it happened. A matcher fails the test on it: a run answered by the
- * harness's own default is a run the fixture's brief did not drive.
+ * answered nothing for a question — the recommended option goes back, or for a question round
+ * asked in text a message taking every recommended answer, so the run is not left hanging on a seat
+ * that never answers. The record says it happened. A matcher fails the test on it: a run answered
+ * by the harness's own default is a run the fixture's brief did not drive.
  */
 import type { CanUseTool, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import { askAgent, costOf } from "./agent.ts";
 import { RESPONDER_ROUND_CEILING_USD } from "./ceilings.ts";
 import type { Fixture } from "./fixture.ts";
 import type { RunDirectory } from "./run-directory.ts";
-import type { TextRoundAnswerer } from "./run.ts";
+import { ASK_TOOL, type TextRoundAnswerer } from "./run.ts";
 
 /** The model it answers on. The harness's own choice; it says nothing about the plugin. */
 const RESPONDER_MODEL = "sonnet";
@@ -59,14 +59,8 @@ const RESPONDER_MODEL = "sonnet";
 const ROUND_ATTEMPTS = 2;
 
 /**
- * The tool a grilling may ask its questions with, and the only one this callback treats specially.
- * The run driver counts the calls to it still waiting on this callback (`./run.ts`).
- */
-export const ASK_TOOL = "AskUserQuestion";
-
-/**
- * What goes back for a round asked in prose that the responder could not answer: the text path's
- * counterpart of the recommended option, recorded as the fallback it is.
+ * What goes back for a question round asked in text that the responder could not answer: the text
+ * path's counterpart of the recommended option, recorded as the fallback it is.
  */
 const TEXT_FALLBACK = "Go with your recommended answer to each question.";
 
@@ -81,8 +75,8 @@ interface AskedQuestion {
 /**
  * One question answered, kept so a reader can see what the grilling actually asked.
  *
- * A round asked in prose is one entry, its question the prose and its answer the reply typed back:
- * the questions inside it are the grilling's own format, which nothing here counts.
+ * A question round asked in text is one entry, its question the prose and its answer the reply
+ * typed back: the questions inside it are the grilling's own format, which nothing here counts.
  */
 export interface AnsweredQuestion {
   readonly question: string;
@@ -95,11 +89,11 @@ export interface AnsweredQuestion {
 
 /** What the responder did over a whole run, read after it. */
 export interface ResponderRecord {
-  /** how many times the grilling put questions — the rounds a real refinement asks, either way */
+  /** how many times the grilling put questions — the question rounds a real refinement asks */
   readonly rounds: number;
-  /** of those, the rounds put through `AskUserQuestion` */
+  /** of those, the question rounds asked through `AskUserQuestion` */
   readonly toolRounds: number;
-  /** and the rounds put as the orchestrator's own prose, each answered in one typed message */
+  /** and the question rounds asked in text, each answered in one typed message */
   readonly textRounds: number;
   /** turn ends the driver handed the text path that asked nothing, so nothing was typed */
   readonly nothingAsked: number;
@@ -118,9 +112,9 @@ export interface Responder {
   record(): ResponderRecord;
 }
 
-/** The responder in a grilling's seat, which can be asked in prose as well as through the tool. */
+/** The responder in a grilling's seat, which can be asked in text as well as through the tool. */
 export interface GrillingResponder extends Responder {
-  /** the text path, handed to the run driver as its text-round answerer (`./run.ts`) */
+  /** the text path, handed to the run driver as its `TextRoundAnswerer` (`./run.ts`) */
   readonly answerTextRound: TextRoundAnswerer;
 }
 
@@ -176,7 +170,7 @@ export function createResponder(runDirectory: RunDirectory, fixture: Fixture): G
   };
 
   /**
-   * The text path: a turn the driver read as a question round asked in prose.
+   * The text path: a turn the driver read as a question round asked in text.
    *
    * The same seat as the callback above, under the same rules, the same model, no tools and the
    * same ceiling on each attempt, and its spend lands in the same figure the spend watch reads.
@@ -198,13 +192,15 @@ export function createResponder(runDirectory: RunDirectory, fixture: Fixture): G
         read = asked.reading;
         if (read === undefined) {
           failures.push(
-            `round ${rounds() + 1}, asked in text, attempt ${attempt}: its answer gave neither ` +
-              `a reply nor that nothing was asked`,
+            `question round ${rounds() + 1}, asked in text, attempt ${attempt}: its answer gave ` +
+              `neither a reply nor that nothing was asked`,
           );
         }
       } catch (error) {
         costUsd += costOf(error);
-        failures.push(`round ${rounds() + 1}, asked in text, attempt ${attempt}: ${String(error)}`);
+        failures.push(
+          `question round ${rounds() + 1}, asked in text, attempt ${attempt}: ${String(error)}`,
+        );
       }
     }
     if (signal.aborted) return null;
@@ -374,7 +370,7 @@ function promptFor(fixture: Fixture, questions: readonly AskedQuestion[]): strin
 type TextReading = { readonly asked: false } | { readonly asked: true; readonly reply: string };
 
 /**
- * One round asked in prose, read and answered from the brief.
+ * One question round asked in text, read and answered from the brief.
  *
  * `reading` is undefined where the answer was unusable — it said something was asked and gave no
  * reply — which the caller counts as a failed attempt, exactly as an answer naming no question is

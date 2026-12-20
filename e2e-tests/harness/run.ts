@@ -11,7 +11,7 @@
  * So this module keeps the result and the host's stderr, and deliberately keeps no message stream.
  * What it does reach into mid-run is where the human would have been sitting, which is not an
  * observation. A question reaches that seat one of two ways (a-question-round-may-be-plain-text).
- * Through `AskUserQuestion`, the host asks the permission callback, which answers it. As prose, the
+ * Through `AskUserQuestion`, the host asks the permission callback, which answers it. In text, the
  * **orchestrator** simply writes its questions and ends its turn. That second way is why a refine
  * run reads two things off the stream as they pass, and keeps neither once the run is over: the
  * main thread's own prose, and the host's level of background work in flight.
@@ -42,7 +42,7 @@
  * a run that reached its final stage. Silence is the backstop — nothing at all for the grace period
  * below — because a report whose wording moves must not hang a test until the wall clock.
  *
- * **A refine run's turn end can also be a question round asked in prose**, and then the run is
+ * **A refine run's turn end can also be a question round asked in text**, and then the run is
  * waiting on its human rather than over. The rule that says so is the spec's, and the **observer**
  * applies the same one to the records: a turn that ended with no **dispatch** in flight, no
  * `AskUserQuestion` unanswered, and nothing in it naming `/deliverer:build`. A fixed rule over what
@@ -60,7 +60,6 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { CeilingReached, minutes, type Ceilings } from "./ceilings.ts";
-import { ASK_TOOL } from "./responder.ts";
 import { sessionEnvironment, type RunDirectory } from "./run-directory.ts";
 
 /** How much of the host's stderr to keep for a failure to quote. It is unbounded; this is not. */
@@ -103,14 +102,24 @@ const WATCH_POLL_MS = 15_000;
 /**
  * The call a refinement's **report** ends on, so a turn naming it is a run that is over.
  *
- * The third clause of the rule for a question round asked in prose: a turn whose prose names this
- * is never read as one. It is the same call the refine run's own `finished` looks for in the
- * report. This one is looked for in everything the main thread wrote that turn.
+ * The third clause of the rule for a question round asked in text: a turn whose prose names this
+ * is never read as one. The refine run's own `finished` looks for it in the report
+ * (`./refine-run.ts`), and the driver looks for it in everything the main thread wrote that turn —
+ * one constant for both, so the two can never name different calls.
  */
-const HAND_OVER_CALL = "/deliverer:build";
+export const BUILD_COMMAND = "/deliverer:build";
 
 /**
- * The human's seat at a question round that arrived as prose (a-question-round-may-be-plain-text).
+ * The host's tool for putting a question to the human, and the one call the permission callback
+ * is asked about that the driver counts while it waits.
+ *
+ * Here, beside the session it belongs to, rather than in the seat that answers it: the responder
+ * reads it from the driver (`./responder.ts`), and the driver reaches into no seat.
+ */
+export const ASK_TOOL = "AskUserQuestion";
+
+/**
+ * The human's seat at a question round asked in text (a-question-round-may-be-plain-text).
  *
  * It is handed the **orchestrator**'s own prose since the human last spoke, main thread only, and
  * the run's abort signal. It returns the one message the human types back, or `null`, which says
@@ -129,7 +138,7 @@ export interface RunOptions {
   /** the human's seat: everything allowed, every question answered (`./responder.ts`) */
   readonly canUseTool: CanUseTool;
   /**
-   * The same seat, for a question round that arrives as prose rather than through the tool.
+   * The same seat, for a question round asked in text rather than through the tool.
    *
    * Optional, and a refine run is the only one that passes it. Its absence is what drives a build
    * run exactly as before: a delivery is unattended, and a build turn that ends with nothing in
@@ -193,6 +202,16 @@ export interface RunOutcome {
    * open, and worth seeing in a diagnostic.
    */
   readonly resultsSeen: number;
+  /**
+   * What the stream told the driver of background work, counted as it passed
+   * (a-question-round-may-be-plain-text review).
+   *
+   * The text path's "no dispatch in flight" rests on `background_tasks_changed` alone, and that the
+   * event reaches the stream by default was read off the SDK's types and never seen. A paid run
+   * that prints these is the evidence: dispatches started and notified with no level event beside
+   * them means the in-flight reading was blind for that run.
+   */
+  readonly backgroundTasks: BackgroundTaskEvents;
   readonly numTurns: number;
   readonly sessionId: string;
   readonly stderr: readonly string[];
@@ -385,6 +404,7 @@ export async function driveRun(options: RunOptions): Promise<RunOutcome> {
     costUsd: result.total_cost_usd,
     durationMs: elapsedMs,
     resultsSeen,
+    backgroundTasks: turns.backgroundTasks(),
     numTurns: result.num_turns,
     sessionId: result.session_id,
     stderr,
@@ -405,7 +425,7 @@ interface HeldInput {
  * The command first, then whatever the human's seat types, held open until it is closed.
  *
  * Held open for the reason the header gives. The queue is what lets a reply to a question round
- * asked in prose reach the same session as the human's next turn, rather than a session of its own.
+ * asked in text reach the same session as the human's next turn, rather than a session of its own.
  */
 function holdInput(command: string): HeldInput {
   const typed: string[] = [];
@@ -449,12 +469,23 @@ function holdInput(command: string): HeldInput {
   };
 }
 
-/** One turn end, as the rule for a question round asked in prose reads it. */
+/** One turn end, as the rule for a question round asked in text reads it. */
 interface TurnEnd {
   /** no dispatch in flight, no `AskUserQuestion` unanswered, nothing naming the hand-over call */
   readonly waitingOnTheHuman: boolean;
   /** the main thread's own prose since the human last spoke: what the seat is handed to read */
   readonly prose: string;
+}
+
+/** The background-task events a run's stream delivered, by kind. */
+export interface BackgroundTaskEvents {
+  /** `background_tasks_changed`: the level the in-flight reading replaces its count with */
+  readonly changed: number;
+  /** the most dispatches that level ever counted in flight at once */
+  readonly mostInFlight: number;
+  /** `task_started` and `task_notification`, the edges the level is read instead of */
+  readonly started: number;
+  readonly notified: number;
 }
 
 /** What the driver reads off the stream as it passes, to apply that rule at each turn end. */
@@ -466,10 +497,12 @@ interface TurnReading {
   end(report: string): TurnEnd;
   /** the human typed: their seat's next read starts from what the run says after this */
   humanSpoke(): void;
+  /** every background-task event read so far */
+  backgroundTasks(): BackgroundTaskEvents;
 }
 
 /**
- * The rule for a question round asked in prose, read off the stream (a-question-round-may-be-plain-
+ * The rule for a question round asked in text, read off the stream (a-question-round-may-be-plain-
  * text). Each clause is read where the stream carries it, and the session records are never read.
  *
  * - **A dispatch in flight** is read from the host's `background_tasks_changed`, the level of live
@@ -482,8 +515,9 @@ interface TurnReading {
  *   ended to wait for. Anything else the main thread left running counts, whatever its kind,
  *   because its notification is what wakes the run.
  * - **An `AskUserQuestion` unanswered** is a permission callback for one that has not returned. A
- *   tool round is answered inside the callback before the turn can go on, so at a main-thread turn
- *   end this is all but always clear. It is counted rather than assumed.
+ *   question round asked through the tool is answered inside the callback before the turn can go
+ *   on, so at a main-thread turn end this is all but always clear. It is counted rather than
+ *   assumed.
  * - **Naming the hand-over call** is looked for in every text the main thread wrote this turn, and
  *   in the report.
  *
@@ -494,6 +528,7 @@ interface TurnReading {
  */
 function readTurns(): TurnReading {
   let inFlight = 0;
+  const events = { changed: 0, mostInFlight: 0, started: 0, notified: 0 };
   let toolQuestionsWaiting = 0;
   const askedThroughTool = new Set<string>();
   let sinceHumanSpoke: string[] = [];
@@ -516,6 +551,16 @@ function readTurns(): TurnReading {
         inFlight = message.tasks.filter(
           (task) => task.ambient !== true && task.parent_task_id === undefined,
         ).length;
+        events.changed += 1;
+        events.mostInFlight = Math.max(events.mostInFlight, inFlight);
+        return;
+      }
+      if (message.type === "system" && message.subtype === "task_started") {
+        events.started += 1;
+        return;
+      }
+      if (message.type === "system" && message.subtype === "task_notification") {
+        events.notified += 1;
         return;
       }
       if (message.type === "assistant") {
@@ -541,7 +586,7 @@ function readTurns(): TurnReading {
       }
     },
     end(report) {
-      const namesHandOver = [...thisTurn, report].some((text) => text.includes(HAND_OVER_CALL));
+      const namesHandOver = [...thisTurn, report].some((text) => text.includes(BUILD_COMMAND));
       thisTurn = [];
       return {
         waitingOnTheHuman: inFlight === 0 && toolQuestionsWaiting === 0 && !namesHandOver,
@@ -550,6 +595,9 @@ function readTurns(): TurnReading {
     },
     humanSpoke() {
       sinceHumanSpoke = [];
+    },
+    backgroundTasks() {
+      return { ...events };
     },
   };
 }
