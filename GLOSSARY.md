@@ -184,10 +184,10 @@ only by **poll**ing it. Performed only where the owner chose it over an **in-ses
 SDK review, server review
 
 **Poll**:
-One call asking after a **delegated review**, and what it reports back. It is the only way a round's progress or its result is ever
-seen, because nothing about a round arrives unsolicited. It may hold a bounded while for the round to move before it
-answers, and what it carries is what is known when it answers and no more, so a figure it says nothing about is one
-nobody has measured yet. _Avoid_: status call, ping, check, progress update
+One call asking after a **delegated review**, and what it reports back. It is the only way a round's progress or its
+result is ever seen, because nothing about a round arrives unsolicited. It may hold a bounded while for the round to
+move before it answers, and what it carries is what is known when it answers and no more, so a figure it says nothing
+about is one nobody has measured yet. _Avoid_: status call, ping, check, progress update
 
 **Transcript**:
 Everything one **round**'s reviewer said as it arrived, in order, and the reason the round ended where it did not
@@ -205,10 +205,12 @@ it. Either half can be known while the other is not. Unknown is the honest answe
 never zero. _Avoid_: cost, usage, price
 
 **Environment file**:
-The file of `KEY=value` assignments the owner names, whose variables are layered over the environment of every model
-call the plugin makes — a **round**'s review as much as an **observer**'s reading. The owner writes it and the plugin
-neither enumerates nor interprets it, so whatever they authenticate with is what those calls run under. _Avoid_:
-credentials file, `.env`, secrets file, identity
+The file of `KEY=value` assignments the owner may name, whose variables are layered over the environment of the model
+calls the plugin makes out of band — a **delegated review** and an **observer**'s reading, and nothing else. An
+**in-session review** never reads it: it runs as the identity the **run** already holds. Naming none is an answer: a
+delegated review is then refused, and an observer runs on the environment it inherited. The owner writes it and the
+plugin neither enumerates nor interprets it, so whatever they authenticate with is what those calls run under.
+_Avoid_: credentials file, `.env`, secrets file, identity
 
 **Gate**:
 Whatever the repository enforces before a commit lands. Work that was asked for is never undone to turn one green; a
