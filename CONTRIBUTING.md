@@ -586,7 +586,9 @@ section carries one per agent:
 
 - `the run's own` — the **orchestrator**, which for a refinement is the interview itself;
 - `#<ordinal> <agent>` — one per dispatch, in the order the run made them, named by the agent that ran it;
-- `whole run` — the two together, which is what to check the rest against.
+- `fork <skill> under #<ordinal>` — one per forked skill, such as an **in-session review**'s `code-review`, beneath
+  the dispatch that invoked it; no `#` of its own, because it is no dispatch;
+- `whole run` — all of them together, which is what to check the rest against.
 
 Each reads `N req · in … out … cache-write … cache-read …`: `N req` is that agent's model turns, and the four figures
 are its tokens by kind. Counting the `#` rows is also how many dispatches the run made, and to which agents.

@@ -15,12 +15,12 @@ them. Settled in `../spec.md` § The observer. The record shape below was measur
                                     "model": "claude-opus-5-5", "finished": true}
 ```
 
-- [ ] A `code-review` forked skill beneath a `code-reviewer` **dispatch** is recognised as one in-session round.
-- [ ] Its status is the `status:` word of `code-reviewer`'s report, verbatim; its spend is the fork's tokens priced
+- [x] A `code-review` forked skill beneath a `code-reviewer` **dispatch** is recognised as one in-session round.
+- [x] Its status is the `status:` word of `code-reviewer`'s report, verbatim; its spend is the fork's tokens priced
       from the existing rates table and labelled an estimate; its model is the fork's.
-- [ ] A run's round list holds both kinds, each naming its route; delegated rounds read exactly as before.
-- [ ] Nothing of the review's text or findings reaches the **trace** or the debrief (ADR-0018).
+- [x] A run's round list holds both kinds, each naming its route; delegated rounds read exactly as before.
+- [x] Nothing of the review's text or findings reaches the **trace** or the debrief (ADR-0018).
 - [ ] Replaying the records of an in-session build run (CONTRIBUTING § Replaying a run's records) — ticket 02's
       end-to-end run will do — produces a debrief listing its rounds as above; replaying a delegated run's records
       produces the same debrief as before.
-- [ ] `npm run typecheck && npm run lint` pass.
+- [x] `npm run typecheck && npm run lint` pass.

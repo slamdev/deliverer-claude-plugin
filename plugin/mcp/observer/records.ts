@@ -305,12 +305,35 @@ export interface DispatchSidecar {
   readonly description: string | undefined;
   readonly toolUseId: string | undefined;
   readonly spawnDepth: number | undefined;
+  /**
+   * The agent this one was started beneath, where it was not the session's own dispatch — a
+   * forked skill's sidecar names the dispatch that invoked it here, and carries no `toolUseId`
+   * (rounds-run-in-session ticket 04).
+   */
+  readonly parentAgentId: string | undefined;
+  /** the model the host says the agent ran on — for a forked skill, its dispatch's */
+  readonly model: string | undefined;
+  /** whether the host says the agent finished; `undefined` where the sidecar does not say */
+  readonly finished: boolean | undefined;
 }
 
 export interface DispatchRecord {
   /** the host's own id for the dispatched agent, off the file name */
   readonly agentId: string;
   readonly sidecar: DispatchSidecar | undefined;
+  /**
+   * The skill this record is a FORK of, where the host marked it one, and `undefined` for every
+   * record a dispatch left (rounds-run-in-session ticket 04).
+   *
+   * A skill that runs forked — the platform's `code-review` is one — writes its own record into
+   * the same `subagents/` directory as the dispatches, with a `<agent>.forked-skill.marker.json`
+   * beside it reading `{"forkedSkill": true, "skillName": …}`. Nothing in the run's own record
+   * calls it with `Agent`, so without this it would be traced as a dispatch nothing claims. It is
+   * not a dispatch: it is work done inside one, and `./trace.ts` places it under the dispatch its
+   * sidecar's `parentAgentId` names. Measured on the prototype's five review forks, Claude Code
+   * 2.1.348 — a claim like every other shape here.
+   */
+  readonly forkedSkill: string | undefined;
   readonly file: RecordFile;
 }
 
@@ -346,6 +369,7 @@ export async function readDispatchRecords(recordPath: string): Promise<{
     records.push({
       agentId: name.replace(/^agent-/, "").replace(/\.jsonl$/, ""),
       sidecar: await readSidecar(path.replace(/\.jsonl$/, ".meta.json"), name, losses),
+      forkedSkill: await readForkMarker(path.replace(/\.jsonl$/, ".forked-skill.marker.json")),
       file,
     });
   }
@@ -383,5 +407,23 @@ async function readSidecar(
     description: stringField(parsed, "description"),
     toolUseId: stringField(parsed, "toolUseId"),
     spawnDepth: numberField(parsed, "spawnDepth"),
+    parentAgentId: stringField(parsed, "parentAgentId"),
+    model: stringField(parsed, "model"),
+    finished: typeof parsed["finished"] === "boolean" ? parsed["finished"] : undefined,
   };
+}
+
+/**
+ * The skill a forked-skill marker names, or `undefined` where there is no marker, it is not
+ * readable JSON, or it does not say `forkedSkill: true` with a skill name. Silent in every case:
+ * a record with no marker is a dispatch's, which is what every record was before forks existed.
+ */
+async function readForkMarker(path: string): Promise<string | undefined> {
+  let parsed: JsonObject | undefined;
+  try {
+    parsed = asObject(JSON.parse(await readFile(path, "utf8")));
+  } catch {
+    return undefined;
+  }
+  return parsed?.["forkedSkill"] === true ? stringField(parsed, "skillName") : undefined;
 }

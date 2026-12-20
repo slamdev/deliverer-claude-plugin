@@ -16,7 +16,7 @@
  */
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { formatDuration, tokenDetail, UNKNOWN_STAMP, type Trace, type TraceLine } from "./trace.ts";
+import { formatDuration, tokenDetail, UNKNOWN_STAMP, type Trace, type TraceFork, type TraceLine } from "./trace.ts";
 
 /** Read by a human attaching a file, who reads the name and nothing else. */
 export const TRACE_FILE_NAME = "DO-NOT-FORWARD-trace.txt";
@@ -227,7 +227,11 @@ export function renderTrace(trace: Trace): string {
     row(
       "entries",
       `${trace.counts.entries} (${trace.counts.ownEntries} in the run's own record, ` +
-        `${trace.counts.dispatchEntries} across ${trace.dispatches.length} dispatch records)`,
+        `${trace.counts.dispatchEntries} across ${trace.dispatches.length} dispatch records` +
+        (trace.forks.length === 0
+          ? ")"
+          : ` and ${trace.forks.length} forked-skill records, whose entries are counted and ` +
+            `never traced)`),
     ),
   );
   out.push(row("dispatches", String(trace.counts.dispatches)));
@@ -258,6 +262,13 @@ export function renderTrace(trace: Trace): string {
         `#${dispatch.ordinal} ${dispatch.agentType}`,
         tokenDetail(dispatch.tokens) || "none recorded",
       ),
+    );
+  }
+  // Labelled without a leading `#`, so counting the `#` rows still counts the dispatches.
+  for (const fork of trace.forks) {
+    const under = fork.parentOrdinal === undefined ? "no dispatch" : `#${fork.parentOrdinal}`;
+    out.push(
+      row(`fork ${fork.skillName} under ${under}`, tokenDetail(fork.tokens) || "none recorded"),
     );
   }
   out.push("");
@@ -305,9 +316,32 @@ export function renderTrace(trace: Trace): string {
       day = emitDay(out, inner, day);
       out.push(renderLine(inner, prefix));
     }
+    for (const fork of trace.forks) {
+      if (fork.parentOrdinal === dispatch.ordinal) out.push(forkLine(fork, prefix));
+    }
   }
+  const unplaced = trace.forks.filter((fork) => fork.parentOrdinal === undefined);
+  for (const fork of unplaced) out.push(forkLine(fork, "  "));
 
   return `${out.join("\n")}\n`;
+}
+
+/**
+ * A forked skill's record as one line of figures (rounds-run-in-session ticket 04).
+ *
+ * **Figures alone, and that is the whole point of it.** A fork is the platform's review, and what
+ * it said is about somebody else's change request (ADR-0018), so nothing it wrote is excerpted —
+ * not even capped. Where it is in the record, how long it ran, on what, and what it spent are what
+ * a maintainer needs to check a round's line in the debrief against.
+ */
+function forkLine(fork: TraceFork, prefix: string): string {
+  const finished =
+    fork.finished === undefined ? "finish not recorded" : fork.finished ? "finished" : "unfinished";
+  return (
+    `${prefix}fork ${fork.skillName} record ${fork.recordPath} — ${fork.entryCount} entries · ` +
+    `${fork.startedAt ?? "?"} to ${fork.endedAt ?? "?"} · on ${fork.model ?? "an unrecorded model"} ` +
+    `· ${finished} · ${tokenDetail(fork.tokens) || "no tokens recorded"} · nothing it said is traced`
+  );
 }
 
 /**

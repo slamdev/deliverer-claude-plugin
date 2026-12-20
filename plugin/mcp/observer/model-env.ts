@@ -95,7 +95,7 @@ export const MODEL_OPTION = "code_review_model";
  * **The rule and what lifts it are on `ENV_FILE_OPTION_ENV`, and are not restated here.** What
  * differs is what ABSENCE means. That option is `required`, so it has no manifest default to sit at
  * and its variable missing would mean the plugin is broken. This one carries a manifest default —
- * `opus[1m]`, which `./judge.ts`'s `SYNTHESIS_MODEL` writes out — so its variable is missing on
+ * `opus`, which `./judge.ts`'s `SYNTHESIS_MODEL` writes out — so its variable is missing on
  * every machine where the owner never touched the option, which makes absence the COMMON case and
  * makes it mean exactly that default. The harm the rule guards against cannot happen here: absence
  * IS the owner's answer rather than a gap standing in for one. What it costs is a constant that has

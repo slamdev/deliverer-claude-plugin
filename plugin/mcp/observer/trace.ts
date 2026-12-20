@@ -226,6 +226,41 @@ export interface TraceDispatch {
   readonly lastEntryAt: string | undefined;
 }
 
+/**
+ * One **forked skill**'s record: work a dispatch did through a skill that ran as an agent of its
+ * own beneath it (rounds-run-in-session ticket 04).
+ *
+ * **Not a dispatch, and never counted as one.** No `Agent` call in the run's own record starts it,
+ * so it has no ordinal of its own, no **dispatch note** and no slice of the run in order. It is
+ * the platform's `code-review` in every run measured, which is what an **in-session review** is:
+ * `./run-facts.ts` reads one beneath a `code-reviewer` dispatch as that dispatch's **round**.
+ *
+ * **Its record is read for its tokens and its timestamps, and for nothing else** (ADR-0018). What
+ * the fork itself says is the review — prose about somebody else's change request, and every
+ * finding in it — so no line, excerpt or report of it is kept here, and the trace's own file
+ * prints this as figures alone.
+ */
+export interface TraceFork {
+  readonly agentId: string;
+  /** the skill the host's marker names */
+  readonly skillName: string;
+  /** the agent the fork's sidecar names as its parent, as written */
+  readonly parentAgentId: string | undefined;
+  /** the ordinal of the dispatch that agent is, or `undefined` where none of this record's is */
+  readonly parentOrdinal: number | undefined;
+  /** the fork's own model, off its sidecar, which is the dispatch's */
+  readonly model: string | undefined;
+  readonly finished: boolean | undefined;
+  readonly recordPath: string;
+  readonly entryCount: number;
+  readonly startedAt: string | undefined;
+  readonly endedAt: string | undefined;
+  readonly durationMs: number | undefined;
+  readonly tokens: TokenTotals;
+  /** its tokens priced at `./rates.ts`'s rates — an estimate, as the run's own spend is */
+  readonly spend: Pricing;
+}
+
 export interface TraceCounts {
   readonly entries: number;
   readonly ownEntries: number;
@@ -289,6 +324,8 @@ export interface Trace {
   readonly losses: readonly string[];
   readonly lines: readonly TraceLine[];
   readonly dispatches: readonly TraceDispatch[];
+  /** every forked skill's record beside the run's, in file-name order; empty where none ran */
+  readonly forks: readonly TraceFork[];
 }
 
 /* ──────────────────────────────────── building the trace ──────────────────────────────────── */
@@ -390,7 +427,12 @@ export function buildTrace(input: DistilInput): Trace {
     (total, record) => total + record.file.entries.length,
     0,
   );
-  const cap = excerptCapFor(own.length + dispatchEntryCount);
+  // A fork's entries are never traced as lines (`forksOf`), so they take no share of the budget
+  // the excerpt cap divides among the lines that are — and a run with no fork divides it as before.
+  const forkEntryCount = input.dispatchRecords
+    .filter((record) => record.forkedSkill !== undefined)
+    .reduce((total, record) => total + record.file.entries.length, 0);
+  const cap = excerptCapFor(own.length + dispatchEntryCount - forkEntryCount);
   const elision: Elision = { chars: 0 };
   const losses = [...input.losses];
   if (input.record.unreadableLines.length > 0) {
@@ -652,6 +694,9 @@ export function buildTrace(input: DistilInput): Trace {
 
   for (const record of input.dispatchRecords) {
     if (attached.has(record)) continue;
+    // A forked skill's record is work inside a dispatch rather than a dispatch nothing claims, so
+    // it is placed beneath its parent below instead of traced here as unplaced (ticket 04).
+    if (record.forkedSkill !== undefined) continue;
     // A dispatch record nothing in the run's own record claims. Traced anyway, at the end, because
     // dropping it would lose a whole stage — and said, because an unclaimed record means either the
     // link moved or the run started an agent this trace cannot place.
@@ -683,10 +728,11 @@ export function buildTrace(input: DistilInput): Trace {
     });
   }
 
+  const forks = forksOf(input.dispatchRecords, dispatches, losses);
   const ownTokens = totalTokens(requestUsage(own).values());
-  const tokens = dispatches.reduce(
-    (total, dispatch) => addTokens(total, dispatch.tokens),
-    ownTokens,
+  const tokens = forks.reduce(
+    (total, fork) => addTokens(total, fork.tokens),
+    dispatches.reduce((total, dispatch) => addTokens(total, dispatch.tokens), ownTokens),
   );
   const stamps = own.map((entry) => stringField(entry, "timestamp")).filter(isString);
   const startedAt = stamps[0];
@@ -737,7 +783,62 @@ export function buildTrace(input: DistilInput): Trace {
     losses,
     lines,
     dispatches,
+    forks,
   };
+}
+
+/**
+ * Every forked skill's record, placed beneath the dispatch its sidecar names (ticket 04).
+ *
+ * Read for usage and timestamps alone: `requestUsage` and the entries' own `timestamp` fields are
+ * the whole of what is taken from a fork's record, so nothing it said can reach a line (ADR-0018).
+ * A fork naming no dispatch of this record is still counted in the trace's tokens — its tokens were
+ * spent in this session — and said, because a round can only be read off a fork that is placed.
+ */
+function forksOf(
+  records: readonly DispatchRecord[],
+  dispatches: readonly TraceDispatch[],
+  losses: string[],
+): readonly TraceFork[] {
+  const byAgent = new Map<string, TraceDispatch>();
+  for (const dispatch of dispatches) {
+    if (dispatch.agentId !== undefined) byAgent.set(dispatch.agentId, dispatch);
+  }
+  const forks: TraceFork[] = [];
+  for (const record of records) {
+    const skillName = record.forkedSkill;
+    if (skillName === undefined) continue;
+    const parentAgentId = record.sidecar?.parentAgentId;
+    const parent = parentAgentId === undefined ? undefined : byAgent.get(parentAgentId);
+    const entries = record.file.entries;
+    const usages = requestUsage(entries);
+    const stamps = entries
+      .map((entry) => stringField(entry, "timestamp"))
+      .filter(isString)
+      .sort();
+    if (parent === undefined) {
+      losses.push(
+        `the forked \`${skillName}\` record ${record.agentId} names no dispatch of this record ` +
+          `as its parent, so its tokens are in the whole run's figure and it is read as no round`,
+      );
+    }
+    forks.push({
+      agentId: record.agentId,
+      skillName,
+      parentAgentId,
+      parentOrdinal: parent?.ordinal,
+      model: record.sidecar?.model,
+      finished: record.sidecar?.finished,
+      recordPath: record.file.path,
+      entryCount: entries.length,
+      startedAt: stamps[0],
+      endedAt: stamps.at(-1),
+      durationMs: elapsed(stamps[0], stamps.at(-1)),
+      tokens: totalTokens(usages.values()),
+      spend: pricingOf(usages.values()),
+    });
+  }
+  return forks;
 }
 
 function linesOfKind(dispatch: TraceDispatch, kind: TraceKind): number {

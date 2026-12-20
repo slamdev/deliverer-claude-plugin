@@ -106,11 +106,15 @@ import {
  *
  * **An alias, never a pinned id**, for the reason the review's own `code_review_model` option
  * already records: an alias resolves against whatever provider the environment authenticates to,
- * where a pinned id only means the same thing on the provider it came from. The `[1m]` suffix
- * carries no such portability — it selects a long-context beta, measured on one provider, accepted
- * on the opus and sonnet aliases and refused outright on haiku — and it is here because this call
- * holds a whole run: a delivery's trace is capped at 600,000 characters, which is roughly a
- * quarter of that window and past a bare alias's outright.
+ * where a pinned id only means the same thing on the provider it came from.
+ *
+ * **It was `opus[1m]` until that option's default moved to `opus`** (rounds-run-in-session ticket
+ * 04): an in-session round is dispatched on the option's value, and a dispatch refuses the `[1m]`
+ * suffix. This call holds a whole run, and `./trace.ts`'s budget was sized as a quarter of the
+ * long-context window, so a large run's trace and notes can now outgrow the bare alias's window.
+ * That is a refusal this file already reports — the debrief says the model had no room and carries
+ * no defects — and an owner who wants the long window back sets the option to `opus[1m]` on the
+ * delegated route, where the review accepts it too.
  *
  * **It is `code_review_model`'s manifest default, written out here, and the two move together.**
  * `./model-env.ts` reads the owner's own value and falls back to this one, and that variable is
@@ -123,7 +127,7 @@ import {
  * no second call. What the owner may change is which model is asked for; the depth below is not
  * theirs (D8), so debriefs stay comparable across a team.
  */
-export const SYNTHESIS_MODEL = "opus[1m]";
+export const SYNTHESIS_MODEL = "opus";
 
 /**
  * Reasoning depth, as the SDK's own option rather than as prompt text.
