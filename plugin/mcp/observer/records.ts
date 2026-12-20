@@ -327,15 +327,15 @@ export interface DispatchRecord {
   readonly agentId: string;
   readonly sidecar: DispatchSidecar | undefined;
   /**
-   * The skill this record is a FORK of, where the host marked it one, and `undefined` for every
-   * record a dispatch left (rounds-run-in-session ticket 04).
+   * The skill that left this record as a **forked skill**, where the host marked it one, and
+   * `undefined` for every record a dispatch left (rounds-run-in-session ticket 04).
    *
    * A skill that runs forked — the platform's `code-review` is one — writes its own record into
    * the same `subagents/` directory as the dispatches, with a `<agent>.forked-skill.marker.json`
    * beside it reading `{"forkedSkill": true, "skillName": …}`. Nothing in the run's own record
    * calls it with `Agent`, so without this it would be traced as a dispatch nothing claims. It is
    * not a dispatch: it is work done inside one, and `./trace.ts` places it under the dispatch its
-   * sidecar's `parentAgentId` names. Measured on the prototype's five review forks, Claude Code
+   * sidecar's `parentAgentId` names. Measured on the prototype's five forked skills, Claude Code
    * 2.1.348 — a claim like every other shape here.
    */
   readonly forkedSkill: string | undefined;
@@ -374,7 +374,7 @@ export async function readDispatchRecords(recordPath: string): Promise<{
     records.push({
       agentId: name.replace(/^agent-/, "").replace(/\.jsonl$/, ""),
       sidecar: await readSidecar(path.replace(/\.jsonl$/, ".meta.json"), name, losses),
-      forkedSkill: await readForkMarker(path.replace(/\.jsonl$/, ".forked-skill.marker.json")),
+      forkedSkill: await readForkedSkillMarker(path.replace(/\.jsonl$/, ".forked-skill.marker.json")),
       file,
     });
   }
@@ -420,10 +420,11 @@ async function readSidecar(
 
 /**
  * The skill a forked-skill marker names, or `undefined` where there is no marker, it is not
- * readable JSON, or it does not say `forkedSkill: true` with a skill name. Silent in every case:
- * a record with no marker is a dispatch's, which is what every record was before forks existed.
+ * readable JSON, or it does not say `forkedSkill: true` with a skill name. Silent in every case: a
+ * record with no marker is a dispatch's, which is what every record was before forked skills
+ * existed.
  */
-async function readForkMarker(path: string): Promise<string | undefined> {
+async function readForkedSkillMarker(path: string): Promise<string | undefined> {
   let parsed: JsonObject | undefined;
   try {
     parsed = asObject(JSON.parse(await readFile(path, "utf8")));

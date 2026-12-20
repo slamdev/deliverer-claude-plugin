@@ -1137,7 +1137,7 @@ function roundsLine(rounds: readonly RunRound[]): string {
 
 /**
  * One **in-session review**'s line (rounds-run-in-session ticket 04): the route, the dispatch it
- * was, its report's own `status:` word, and what its review forks spent.
+ * was, its report's own `status:` word, and what its forked skills spent.
  *
  * **The spend is labelled an estimate on the line itself**, because the delegated lines beside it
  * carry a figure the tools server measured and this one is tokens priced from the plugin's own
@@ -1148,26 +1148,26 @@ function roundsLine(rounds: readonly RunRound[]): string {
  * What a round found is the change request's business; how it ran is the plugin's.
  */
 function inSessionRoundLine(round: InSessionRound): string {
-  const forks =
-    round.forks === 0
-      ? "no review fork beneath it in these records"
-      : `${plural(round.forks, "review fork", "review forks")}` +
+  const forkedSkills =
+    round.forkedSkills === 0
+      ? "no forked skill beneath it in these records"
+      : `${plural(round.forkedSkills, "forked skill", "forked skills")}` +
         (round.models.length === 0 ? "" : `, on ${round.models.join(", ")}`) +
-        (round.unfinishedForks === 0
+        (round.unfinishedForkedSkills === 0
           ? ""
-          : `, ${round.unfinishedForks} of ${round.forks} not finished by the host's account`);
+          : `, ${round.unfinishedForkedSkills} of ${round.forkedSkills} not finished by the host's account`);
   const spend =
-    round.forks === 0
+    round.forkedSkills === 0
       ? "nothing reviewed, so nothing spent on a review"
       : round.spend.usd === undefined
-        ? "spend unknown — nothing its forks spent could be priced"
-        : `about $${round.spend.usd.toFixed(2)}, **an estimate**: the forks' own tokens ` +
+        ? "spend unknown — nothing its forked skills spent could be priced"
+        : `about $${round.spend.usd.toFixed(2)}, **an estimate**: the forked skills' own tokens ` +
           `(${tokenDetail(round.tokens)}) priced at the rates the run's spend below states, ` +
           `and inside that figure`;
   return (
     `in-session, dispatch #${round.dispatch} ${round.agentType} — ` +
-    `**${round.status ?? "its report carries no status"}**; ${forks}` +
-    (round.reviewMs === undefined || round.forks === 0
+    `**${round.status ?? "its report carries no status"}**; ${forkedSkills}` +
+    (round.reviewMs === undefined || round.forkedSkills === 0
       ? ""
       : `; ${formatDuration(round.reviewMs)} inside the review`) +
     `; ${spend}${unpricedClause(round.spend)}`
@@ -1232,9 +1232,10 @@ function roundLine(round: DelegatedRound, mixed: boolean): string {
  * ran out of band, and one total would present them as one thing.
  *
  * **An in-session round is the other way round** (rounds-run-in-session ticket 04): its review ran
- * in the run's own session, so its forks' tokens are already in this figure, and its line above is
- * an estimate of its share of it rather than a second figure beside it. Each clause is printed only
- * where a round of its route ran, so a run of delegated rounds reads exactly as it did.
+ * in the run's own session, so its forked skills' tokens are already in this figure, and its line
+ * above is an estimate of its share of it rather than a second figure beside it. Each clause is
+ * printed only where a round of its route ran, so a run of delegated rounds reads exactly as it
+ * did.
  */
 function spendLine(facts: RunFacts): string {
   const { spend, ownSpend } = facts;
@@ -1251,7 +1252,7 @@ function spendLine(facts: RunFacts): string {
   return (
     `${tokenDetail(facts.tokens) || "no tokens recorded"} — the whole run: the orchestrator's own ` +
     `turns (${tokenDetail(facts.ownTokens) || "none"}) and every dispatch's together` +
-    (inSession ? `, the review forks of its in-session rounds among them` : "") +
+    (inSession ? `, the forked skills of its in-session rounds among them` : "") +
     `, counted per API request and never per entry. ${dollars}${unpricedClause(spend)}` +
     (!delegated
       ? ""
