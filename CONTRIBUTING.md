@@ -302,8 +302,10 @@ DELIVERER_CODE_REVIEW_CLAUDE_ENV_FILE=/tmp/review.env \
 ```
 
 That speaks JSON-RPC on stdio, so drive it with an MCP stdio client rather than by typing. Two things to know: the
-environment file is **required even scripted** (its absence is refused at `code_review_start` on purpose — a review with
-no configured identity must never run), and `DELIVERER_REVIEW_SCRIPT` takes JSON
+server needs an environment file **even scripted** — the option is optional for the plugin, because only the delegated
+review reads it, but this server is the delegated review, so without one it refuses every `code_review_start` with a
+reason that names the option and the route; start it once without the variable to see that refusal — and
+`DELIVERER_REVIEW_SCRIPT` takes JSON
 (`{"events":[{"afterMs":10,"kind":"completed",…}]}`) if you need a timeline other than the default happy path, such as a
 failed or cancelled round.
 

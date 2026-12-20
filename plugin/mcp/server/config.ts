@@ -184,17 +184,18 @@ export interface ReviewConfig {
    */
   effortTierError: string | null;
   /**
-   * the variables the owner's environment file assigned. Never empty in a server that has one:
-   * the option is REQUIRED, so "no file" is not a configuration this server runs in — it is
-   * `claudeEnvError`, and the empty map that comes with it never reaches a backend because every
-   * `code_review_start` is refused first.
+   * the variables the owner's environment file assigned. Empty when no file was named: the option
+   * is optional, because only the **delegated review** reads it (ADR-0009's amendment). "No file" is
+   * then `claudeEnvError`, and the empty map that comes with it never reaches a backend because
+   * every `code_review_start` is refused first.
    */
   claudeEnv: Record<string, string>;
   /**
-   * why the required environment file could not be used, or null when it was usable. Fails closed
-   * for the same reason the effort tier does, and harder: the file exists to carry the review's
-   * CREDENTIALS, so proceeding without it means a review that either cannot log in or — worse —
-   * runs as whatever identity the environment happened to have lying around.
+   * why the environment file could not be used, or null when it was usable — named-but-unusable,
+   * or not named at all. Fails closed for the same reason the effort tier does, and harder: the
+   * file exists to carry the delegated review's CREDENTIALS, so proceeding without it means a
+   * review that either cannot log in or — worse — runs as whatever identity the environment
+   * happened to have lying around.
    */
   claudeEnvError: string | null;
   /** which backend runs a review; `DEFAULT_BACKEND` when nothing selects one */
@@ -221,12 +222,14 @@ const raw = (env: NodeJS.ProcessEnv, key: string): string | null => {
  * arriving as a new failure mode in the middle of a round. The option's own description says an edit
  * takes effect in a new session, which is the honest reading of that.
  *
- * Every way this can go wrong is a REFUSAL, including the file being absent: the option is required,
- * so there is no "no file" configuration to fall back from. That is the one place this module does
- * not merely report absence — and it is not a re-defaulting of the manifest either, because the
- * manifest declares no default to disagree with. It is the same fact the manifest states, said where
- * a caller can act on it: the host refuses to expand `${user_config.*}` for an unset required option,
- * so a server reaching this branch was hand-run or spawned from a configuration that never resolved.
+ * Every way this can go wrong is a REFUSAL of every `code_review_start`, including the file being
+ * absent. Absence is no longer a defect — the option is optional, because the default **in-session
+ * review** never reaches this server and needs no file (ADR-0009's amendment, ticket 03) — so it is
+ * not said on stderr at startup: an owner on the default route would read a warning about a route
+ * they never chose. But a **delegated review** with no configured identity must still never run, so
+ * the refusal stays, and it says the delegated route needs the file rather than that the option is
+ * required. The host expands an unset optional `${user_config.*}` to the empty string, which is why
+ * the empty path and the missing variable are the same fact here.
  *
  * A file that parses to NO variables is a rejection for the same reason. An owner who named a file
  * meant it to matter, so the two ways it can silently not matter — the wrong path (caught by the
@@ -238,16 +241,20 @@ const raw = (env: NodeJS.ProcessEnv, key: string): string | null => {
 function loadClaudeEnv(path: string | null): {
   env: Record<string, string>;
   error: string | null;
+  /** true when no file was named at all — refused at start, but no startup defect */
+  absent?: boolean;
 } {
   const file = path === null ? "" : path.trim();
   if (file === "") {
     return {
       env: {},
       error:
-        `the plugin's code_review_claude_env_file option is required and this server was given no ` +
-        `path for it, so no review can be given the environment it must run in and none will be ` +
-        `started. Set that option to a file in .env format carrying the credentials the review ` +
-        `should run under.`,
+        `the delegated review needs an environment file, and the plugin's ` +
+        `code_review_claude_env_file option names none, so no delegated review can be given the ` +
+        `identity it must run as and none will be started. Set that option to a file in .env ` +
+        `format carrying the credentials the delegated review should run under, or set ` +
+        `code_review_route to in-session, which needs no file.`,
+      absent: true,
     };
   }
 
@@ -301,7 +308,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): ReviewConfi
   if (effortTierError !== null) warnings.push(effortTierError);
 
   const claude = loadClaudeEnv(raw(env, CLAUDE_ENV_FILE_ENV));
-  if (claude.error !== null) warnings.push(claude.error);
+  if (claude.error !== null && claude.absent !== true) warnings.push(claude.error);
 
   const backendRaw = raw(env, BACKEND_ENV);
   const backend = backendRaw === null || backendRaw === "" ? DEFAULT_BACKEND : backendRaw;

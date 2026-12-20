@@ -59,11 +59,13 @@ export const ENV_FILE_OPTION = "code_review_claude_env_file";
  * repository, and this is the one exception.** `hooks/install-mcp-server.sh` records the rule and
  * why: the variable reaches a hook only where the option was explicitly set, so an option sitting at
  * its manifest default is absent to a hook entirely, and a hook that read one would silently take
- * absence for the owner's answer. What lifts that here is the option's own `required` — it has no
- * manifest default to sit at, it is saved whenever it is set at all, and the plugin refuses every
- * review while it is not, so on any machine where the plugin works this variable is there. It was
- * verified present in a live observer's environment on the host this ticket came from. The install
- * hook's own note carries the same exception, so the two cannot be read against each other.
+ * absence for the owner's answer. What lifts that here is that the option has NO manifest default
+ * to sit at: present, the variable is the file the owner named; absent, the owner named none — and
+ * since the option is optional (rounds-run-in-session ticket 03, ADR-0009's amendment), "none" is
+ * an answer and not a gap, met by running on the inherited environment and saying so. Present was
+ * verified in a live observer's environment on the host the one-environment-file ticket came from.
+ * The install hook's own note carries the same exception, so the two cannot be read against each
+ * other.
  *
  * The server's `DELIVERER_`-prefixed name for the same option is deliberately not read: the
  * observation is started by a hook and never by the MCP configuration, so that name never reaches
@@ -71,9 +73,9 @@ export const ENV_FILE_OPTION = "code_review_claude_env_file";
  * the path users get rather than a second one (D6).
  *
  * **A SECOND option is read this way below, and its absence does not mean what this one's would**
- * (ticket 03; D7). What lifts the rule here is `required`; what lifts it there is the opposite fact
- * about the same variable, and `MODEL_OPTION_ENV` states only that difference rather than the rule
- * over again.
+ * (ticket 03; D7). What lifts the rule here is having no default; what lifts it there is the
+ * opposite fact about the same variable, and `MODEL_OPTION_ENV` states only that difference rather
+ * than the rule over again.
  */
 export const ENV_FILE_OPTION_ENV = "CLAUDE_PLUGIN_OPTION_CODE_REVIEW_CLAUDE_ENV_FILE";
 
@@ -93,8 +95,8 @@ export const MODEL_OPTION = "code_review_model";
  * difference a reader needs (D7).
  *
  * **The rule and what lifts it are on `ENV_FILE_OPTION_ENV`, and are not restated here.** What
- * differs is what ABSENCE means. That option is `required`, so it has no manifest default to sit at
- * and its variable missing would mean the plugin is broken. This one carries a manifest default —
+ * differs is what ABSENCE means. That option has no manifest default to sit at, so its variable
+ * missing means the owner named no file. This one carries a manifest default —
  * `opus[1m]`, which `./judge.ts`'s `SYNTHESIS_MODEL` writes out — so its variable is missing on
  * every machine where the owner never touched the option, which makes absence the COMMON case and
  * makes it mean exactly that default. The harm the rule guards against cannot happen here: absence
@@ -243,16 +245,17 @@ export function readModelEnvironment(from: NodeJS.ProcessEnv = process.env): Mod
   const named = from[ENV_FILE_OPTION_ENV];
   const path = named === undefined ? "" : named.trim();
   if (path === "") {
-    // A source nobody named, which is a STATE and not an error: it is what a replay run without the
-    // variable meets, and what a host that never set the option would have. Still said out loud,
-    // because a debrief whose spend went somewhere the owner did not choose has to say so.
+    // A source nobody named, which is a STATE and not an error: the option is optional, so it is
+    // what every owner on the default in-session route who left it unset has, and what a replay run
+    // without the variable meets. Still said out loud, because a debrief whose spend went somewhere
+    // the owner did not choose has to say so.
     return {
       kind: "inherited",
       path: undefined,
       why:
-        `No environment file was named to this observation — the plugin's ${ENV_FILE_OPTION} ` +
-        `option is not in the environment it was started in — so its model calls ran on whatever ` +
-        `that environment authenticates with.`,
+        `No environment file was named — the plugin's ${ENV_FILE_OPTION} option is not set — so ` +
+        `this observation's model calls ran on the environment it inherited, on whatever that ` +
+        `environment authenticates with.`,
     };
   }
 
