@@ -1,6 +1,6 @@
 # A round runs in the session that needs it
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 
